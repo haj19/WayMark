@@ -75,6 +75,15 @@ input,select{font:inherit;font-size:16px;color:var(--text)}
 .scrim{position:fixed;inset:0;z-index:18;background:rgba(46,43,37,.32)}
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:19;max-height:88vh;overflow-y:auto;padding:10px 18px calc(var(--sb) + 28px);background:var(--bg);border-radius:30px 30px 0 0;box-shadow:var(--sh-lg);display:flex;flex-direction:column;gap:14px;max-width:560px;margin:0 auto}
 .sheet>*{flex-shrink:0}
+.rcard{display:flex;gap:12px;align-items:center;padding:10px;border-radius:24px;background:var(--surface);text-align:left;width:100%}
+.rcard.cur{background:var(--g100);outline:2px solid var(--g300)}
+.rcov{width:84px;height:84px;flex:none;border-radius:18px;overflow:hidden;background:#f5ead8;display:grid;place-items:center}
+.rcov img{width:100%;height:100%;object-fit:cover}
+.rpic{width:100%;height:100%;display:block}
+.rcard .h{font-size:18px;line-height:1.1;display:block}
+.rcard small{display:block;font-size:12px;color:var(--n700)}
+.diff{display:inline-block;font-size:11px;font-weight:700;padding:2px 9px;border-radius:999px;margin-top:4px}
+.diff.Easy{background:var(--g200);color:var(--g800)}.diff.Moderate{background:var(--a200);color:var(--a800)}.diff.Hard{background:var(--n900);color:var(--n100)}
 .ta{width:100%;min-height:92px;border-radius:20px;border:1.5px solid var(--divider);background:var(--n100);padding:12px 16px;font:inherit;font-size:16px;color:var(--text);resize:vertical}
 .ta:focus{outline:2px solid var(--accent);outline-offset:0}
 .ph{width:100%;max-height:46vh;object-fit:cover;border-radius:22px;display:block;background:var(--surface)}
@@ -167,6 +176,7 @@ input,select{font:inherit;font-size:16px;color:var(--text)}
   </div>
   <div id="cue">Waymark uses your phone’s satellite GPS, so it works with no signal. Save checkpoints as you go, or add them by coordinates.</div>
   <div class="scroll">
+    <button class="ch" data-act="sheet" data-v="routes">📚 Routes</button>
     <button class="ch" data-act="sheet" data-v="plan">◉ Checkpoints</button>
     <button class="ch" data-act="sheet" data-v="back">↩ Backtrack</button>
     <button class="ch" data-act="sheet" data-v="exits">⇥ Nearest exit</button>
@@ -220,10 +230,27 @@ const uid = () => Math.random().toString(36).slice(2, 9);
 
 /* ---------- saved state ---------- */
 const KEY = 'waymark.v1';
-const DEF = { settings:{ units:'metric', bfmt:'deg', coord:'dd', north:'true', decl:0, arrive:20, speed:4, sos:'', base:'topo' }, cps:[], exits:[], track:[], recording:false, target:null, seen:false };
+const DEF = { settings:{ units:'metric', bfmt:'deg', coord:'dd', north:'true', decl:0, arrive:20, speed:4, sos:'', base:'topo' }, cps:[], exits:[], track:[], recording:false, target:null, seen:false, routes:[], routeId:null };
 let S;
 try { S = Object.assign(structuredClone(DEF), JSON.parse(localStorage.getItem(KEY) || '{}')); S.settings = Object.assign({}, DEF.settings, S.settings); } catch (e) { S = structuredClone(DEF); }
-let saveT; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }, 300); };
+let saveT; const save = () => { syncRoute(); clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }, 300); };
+
+/* ---------- saved routes ---------- */
+const strip = c => ({ id:c.id, name:c.name, lat:c.lat, lon:c.lon, alt:c.alt ?? null, note:c.note || '', photo:!!c.photo });
+const curRoute = () => S.routeId ? S.routes.find(r => r.id === S.routeId) || null : null;
+function syncRoute() { const r = curRoute(); if (!r) { S.routeId = null; return; } r.cps = S.cps.map(strip); r.exits = S.exits.map(e => ({ ...e })); }
+const routeLen = cps => cps.reduce((a, c, i) => i ? a + dist(cps[i - 1], c) : 0, 0);
+const routeClimb = cps => cps.reduce((a, c, i) => i && c.alt != null && cps[i - 1].alt != null ? a + Math.max(0, c.alt - cps[i - 1].alt) : a, 0);
+const autoDiff = cps => { const d = routeLen(cps), up = routeClimb(cps); return d > 8000 || up > 600 ? 'Hard' : d > 3000 || up > 200 ? 'Moderate' : 'Easy'; };
+function routePic(cps, w, h) {
+  if (cps.length < 2) return `<svg viewBox="0 0 ${w} ${h}" class="rpic"><circle cx="${w / 2}" cy="${h / 2}" r="7" fill="#c67139"/></svg>`;
+  const ref = cps[0]; let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  cps.forEach(p => { const q = xy(p, ref); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); });
+  const sc = Math.max((x1 - x0) / (w - 20), (y1 - y0) / (h - 20), 0.01), ox = (w - (x1 - x0) / sc) / 2, oy = (h - (y1 - y0) / sc) / 2;
+  const P = p => { const q = xy(p, ref); return [(ox + (q.x - x0) / sc).toFixed(1), (h - oy - (q.y - y0) / sc).toFixed(1)]; };
+  return `<svg viewBox="0 0 ${w} ${h}" class="rpic"><path d="${cps.map((p, i) => (i ? 'L' : 'M') + P(p).join(' ')).join(' ')}" fill="none" stroke="#c67139" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>${cps.map((p, i) => { const [x, y] = P(p); return `<circle cx="${x}" cy="${y}" r="${i === 0 || i === cps.length - 1 ? 4.5 : 3}" fill="${i === 0 ? '#56633f' : '#f9f4ed'}" stroke="#8c491a" stroke-width="1.5"/>`; }).join('')}</svg>`;
+}
+function loadPhotos(list) { list.filter(c => c.photo && !photos[c.id]).forEach(c => PH.get(c.id).then(u => { if (u) { photos[c.id] = u; schedule(); if (sheet) renderSheet(); } }).catch(() => {})); }
 
 /* ---------- checkpoint photos (IndexedDB, so they don't fill localStorage) ---------- */
 const PH = (() => {
@@ -233,7 +260,7 @@ const PH = (() => {
   return { get: k => tx('readonly', st => st.get(k)), put: (k, v) => tx('readwrite', st => st.put(v, k)), del: k => tx('readwrite', st => st.delete(k)) };
 })();
 const photos = {};
-const dropPhoto = c => { if (c && c.photo) { delete photos[c.id]; PH.del(c.id).catch(() => {}); } };
+const dropPhoto = c => { if (c && c.photo && !S.routes.some(r => r.id !== S.routeId && r.cps.some(x => x.id === c.id))) { delete photos[c.id]; PH.del(c.id).catch(() => {}); } };
 function shrinkPhoto(file) {
   return new Promise((res, rej) => {
     const u = URL.createObjectURL(file), img = new Image();
@@ -371,7 +398,7 @@ function checkArrival() {
     const c = cpById(t.id); c.reached = Date.now(); const n = nextCp();
     S.target = n ? { kind:'cp', id:n.id } : null;
     toast(n ? `${c.name} reached at ${fTime(c.reached)}${c.note ? ' · 📝 ' + (c.note.length > 60 ? c.note.slice(0, 58) + '…' : c.note) : ''}` : 'All checkpoints reached. Plan complete.');
-    if (!n) setTimeout(() => openSheet('summary'), 600);
+    if (!n) { const r = curRoute(); if (r) { const T = trip(); r.runs = (r.runs || 0) + 1; r.last = Date.now(); if (T.total > 60000) r.best = r.best ? Math.min(r.best, T.total) : T.total; } setTimeout(() => openSheet('summary'), 600); }
   } else { toast(`You’ve reached ${tp.name}`); S.target = null; }
   save();
 }
@@ -394,7 +421,7 @@ function nav() {
   if (!pos || !tp) return null;
   let d = dist(pos, tp), follow = tp, label = 'Straight line', kick = '', name = '', cue = '', warn = false;
   if (t.kind === 'cp') {
-    const i = S.cps.indexOf(tp); kick = `Next checkpoint · ${i + 1} of ${S.cps.length}`; name = tp.name;
+    const i = S.cps.indexOf(tp); kick = `${curRoute() ? curRoute().name + ' · ' : 'Next checkpoint · '}${i + 1} of ${S.cps.length}`; name = tp.name;
     const prev = S.cps[i - 1];
     if (prev && prev.reached) {
       const a = xy(prev, pos), b = xy(tp, pos), dx = b.x - a.x, dy = b.y - a.y, L = dx*dx + dy*dy || 1;
@@ -715,6 +742,25 @@ function renderSheet() {
       h += `<div class="g2"><button class="sec" data-act="sheet" data-v="exits">Nearest exit</button><button class="sec" data-act="share" data-v="${esc(msg)}">Share position</button></div>`;
       h += `<div class="card r"><div class="kick" style="color:var(--a800)">Emergency</div><div style="font-size:13px;line-height:1.45">${st.sos ? `Sends your position by text to ${esc(st.sos)}. A text can get through on one bar of signal when a call won’t.` : 'Add an emergency contact number in Settings, and this button texts them your position.'}</div>${st.sos ? `<a class="big" style="text-decoration:none" href="sms:${esc(st.sos.replace(/[^\d+]/g, ''))}?&body=${encodeURIComponent('SOS. ' + msg)}">Text my position to ${esc(st.sos)}</a>` : `<button class="big" data-act="sheet" data-v="settings">Set emergency contact</button>`}</div>`;
     }
+  } else if (sheet === 'routes') {
+    const cur = curRoute();
+    h = head('My routes', S.routes.length ? `${S.routes.length} saved route${S.routes.length > 1 ? 's' : ''}` : 'Save a plan to use it again');
+    if (!cur && S.cps.length) h += `<div class="card"><b>Save your current plan as a route</b><div class="mut" style="font-size:13px">${S.cps.length} checkpoint${S.cps.length > 1 ? 's' : ''} · ${fDist(routeLen(S.cps))}</div><input class="inp" id="rtName" placeholder="Route name, e.g. Bukit Shahbandar loop" autocomplete="off"><button class="big" data-act="rtSave">Save route</button></div>`;
+    else if (!cur) h += `<div class="card">No plan loaded. Add checkpoints in <b>Checkpoints</b> (or import a GPX), then save them here as a route.</div>`;
+    h += S.routes.map(r => {
+      const d = routeLen(r.cps), up = routeClimb(r.cps), cov = r.cps.find(c => photos[c.id]);
+      const stats = [`${r.cps.length} checkpoint${r.cps.length === 1 ? '' : 's'}`, d ? fDist(d) : '', d ? '≈ ' + eta(d, up) : ''].filter(Boolean).join(' · ');
+      const done = r.runs ? `Done ${r.runs}×${r.best ? ` · best ${fClock(r.best)}` : ''}` : 'Not walked yet';
+      const isC = cur && cur.id === r.id;
+      let x = `<button class="rcard ${isC ? 'cur' : ''}" data-act="rtEdit" data-id="${r.id}"><span class="rcov">${cov ? `<img src="${photos[cov.id]}" alt="">` : routePic(r.cps, 84, 84)}</span><span style="flex:1"><span class="h">${esc(r.name)}</span><small>${esc(stats)}</small><small>${isC ? '● Loaded now · ' : ''}${esc(done)}</small><span class="diff ${r.diff}">${r.diff}</span></span></button>`;
+      if (editId === r.id) {
+        x += `<div class="ed" style="padding:2px 4px 8px">${isC ? '' : `<button class="sec" data-act="rtLoad" data-id="${r.id}">Load route</button>`}<button class="sec" data-act="rtRen" data-id="${r.id}">Rename</button><button class="sec" data-act="rtDel" data-id="${r.id}" style="color:#8c491a">Delete</button></div>`;
+        x += `<div class="seg" style="margin:0 4px 8px">${['Easy', 'Moderate', 'Hard'].map(v => `<button data-act="rtDiff" data-id="${r.id}" data-v="${v}" class="${r.diff === v ? 'on' : ''}">${v}</button>`).join('')}</div>`;
+      }
+      return x;
+    }).join('');
+    if (cur) h += `<button class="sec" data-act="rtUnlink">Start a fresh plan</button><div class="note">Changes to checkpoints, notes and photos save into the loaded route automatically. A fresh plan clears the map without touching your saved routes.</div>`;
+    else h += `<div class="note">Saved routes keep their checkpoints, notes, photos and exits on this phone. Tap a route to load it.</div>`;
   } else if (sheet === 'cp') {
     const c = cpById(cpOpen), i = S.cps.indexOf(c);
     if (!c) { h = head('Checkpoint', 'Not found'); }
@@ -837,6 +883,34 @@ const A = {
     if (!S.target || S.target.kind !== 'cp') S.target = { kind:'cp', id:nextCp().id };
     save(); renderSheet(); schedule(); toast(`${c.name} added`);
   },
+  rtSave: () => {
+    if (!S.cps.length) return;
+    const r = { id:uid(), name:$('rtName').value.trim() || `Route ${S.routes.length + 1}`, cps:[], exits:[], diff:autoDiff(S.cps), created:Date.now(), runs:0, best:null, last:null };
+    S.routes.unshift(r); S.routeId = r.id; save(); renderSheet(); toast(`Saved “${r.name}”`);
+  },
+  rtEdit: el => { editId = editId === el.dataset.id ? null : el.dataset.id; renderSheet(); },
+  rtLoad: el => {
+    const r = S.routes.find(x => x.id === el.dataset.id); if (!r) return;
+    if (!curRoute() && S.cps.length && el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Unsaved plan will be cleared. Tap again'; return; }
+    syncRoute();
+    if (!curRoute()) S.cps.forEach(dropPhoto);
+    S.routeId = r.id; S.cps = r.cps.map(c => ({ ...c, reached:null })); S.exits = r.exits.map(e => ({ ...e }));
+    S.track = []; S.recording = false; keepAwake(false); free = null; overview = true;
+    S.target = S.cps.length ? { kind:'cp', id:S.cps[0].id } : null;
+    loadPhotos(S.cps); save(); closeSheet(); schedule(); toast(`Loaded “${r.name}”`);
+  },
+  rtRen: el => { const r = S.routes.find(x => x.id === el.dataset.id); const row = el.parentElement; row.innerHTML = `<input class="inp" id="renIn" value="${esc(r.name)}" style="flex:1"><button class="sec" data-act="rtRenOk" data-id="${r.id}">Save</button>`; $('renIn').focus(); },
+  rtRenOk: el => { const r = S.routes.find(x => x.id === el.dataset.id); r.name = $('renIn').value.trim() || r.name; save(); renderSheet(); },
+  rtDiff: el => { const r = S.routes.find(x => x.id === el.dataset.id); r.diff = el.dataset.v; save(); renderSheet(); },
+  rtDel: el => {
+    const r = S.routes.find(x => x.id === el.dataset.id); if (!r) return;
+    if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to delete route'; return; }
+    S.routes = S.routes.filter(x => x !== r);
+    if (S.routeId === r.id) S.routeId = null;
+    r.cps.forEach(c => { if (c.photo && !S.cps.some(x => x.id === c.id) && !S.routes.some(o => o.cps.some(x => x.id === c.id))) { delete photos[c.id]; PH.del(c.id).catch(() => {}); } });
+    editId = null; save(); renderSheet(); schedule(); toast('Route deleted');
+  },
+  rtUnlink: () => { syncRoute(); S.routeId = null; S.cps = []; S.exits = []; S.track = []; S.recording = false; keepAwake(false); S.target = null; save(); renderSheet(); schedule(); toast('Fresh plan. Your routes are safe.'); },
   cpNote: el => { cpOpen = el.dataset.id; openSheet('cp'); },
   cnSave: () => { const c = cpById(cpOpen); if (!c) return; c.name = $('cnName').value.trim() || c.name; c.note = $('cnNote').value.trim(); save(); schedule(); toast('Checkpoint saved'); openSheet('plan'); },
   phDel: el => { const c = cpById(cpOpen); if (!c) return; if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to remove'; return; } dropPhoto(c); c.photo = false; save(); renderSheet(); schedule(); },
@@ -848,7 +922,7 @@ const A = {
   cpRenOk: el => { const c = cpById(el.dataset.id); c.name = $('renIn').value.trim() || c.name; save(); renderSheet(); schedule(); },
   cpReset: el => { const c = cpById(el.dataset.id); c.reached = c.reached ? null : Date.now(); if (!c.reached && (!S.target || S.target.kind !== 'cp')) S.target = { kind:'cp', id:nextCp().id }; save(); renderSheet(); schedule(); },
   cpDel: el => { const c = cpById(el.dataset.id); if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to delete'; return; } dropPhoto(c); S.cps = S.cps.filter(x => x !== c); if (S.target && S.target.id === c.id) S.target = nextCp() ? { kind:'cp', id:nextCp().id } : null; save(); renderSheet(); schedule(); },
-  cpClear: el => { if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to clear all checkpoints'; return; } S.cps.forEach(dropPhoto); S.cps = []; if (S.target && S.target.kind === 'cp') S.target = null; save(); renderSheet(); schedule(); },
+  cpClear: el => { if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to clear all checkpoints'; return; } syncRoute(); S.routeId = null; S.cps.forEach(dropPhoto); S.cps = []; if (S.target && S.target.kind === 'cp') S.target = null; save(); renderSheet(); schedule(); },
   gpx: exportGPX,
   finish: () => { S.recording = false; keepAwake(false); save(); renderSheet(); schedule(); toast('Recording stopped. Nice work!'); },
   newTrip: el => { if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to start a new trip'; return; } S.track = []; S.recording = false; keepAwake(false); S.cps.forEach(c => c.reached = null); S.target = S.cps.length ? { kind:'cp', id:S.cps[0].id } : null; save(); closeSheet(); schedule(); toast('Ready for a new trip'); },
@@ -876,7 +950,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 if (S.seen) { startGPS(); if (!(typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission)) enableCompass(); if (S.recording) keepAwake(true); }
 else $('intro').hidden = false;
 render();
-S.cps.filter(c => c.photo).forEach(c => PH.get(c.id).then(u => { if (u) { photos[c.id] = u; schedule(); if (sheet) renderSheet(); } }).catch(() => {}));
+loadPhotos([...S.cps, ...S.routes.flatMap(r => r.cps)]);
 }
 </script>
 </body>
