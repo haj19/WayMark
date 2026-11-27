@@ -74,6 +74,7 @@ input,select{font:inherit;font-size:16px;color:var(--text)}
 .sec{height:44px;border-radius:999px;border:1.5px solid var(--divider);font-weight:700;font-size:14px;padding:0 14px}
 .scrim{position:fixed;inset:0;z-index:18;background:rgba(46,43,37,.32)}
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:19;max-height:88vh;overflow-y:auto;padding:10px 18px calc(var(--sb) + 28px);background:var(--bg);border-radius:30px 30px 0 0;box-shadow:var(--sh-lg);display:flex;flex-direction:column;gap:14px;max-width:560px;margin:0 auto}
+.sheet>*{flex-shrink:0}
 .grab{width:40px;height:5px;border-radius:999px;background:var(--n300);margin:0 auto}
 .x{width:38px;height:38px;flex:none;border-radius:50%;background:var(--n200);display:grid;place-items:center}
 .card{padding:14px 16px;border-radius:24px;background:var(--surface);display:flex;flex-direction:column;gap:8px}
@@ -162,6 +163,7 @@ input,select{font:inherit;font-size:16px;color:var(--text)}
     <button class="ch" data-act="sheet" data-v="plan">◉ Checkpoints</button>
     <button class="ch" data-act="sheet" data-v="back">↩ Backtrack</button>
     <button class="ch" data-act="sheet" data-v="exits">⇥ Nearest exit</button>
+    <button class="ch" id="sumChip" data-act="sheet" data-v="summary">🏁 Summary</button>
     <button class="ch hot" data-act="sheet" data-v="locate">? I’m lost</button>
   </div>
   <button class="big" id="recBtn" data-act="rec">Start recording track</button>
@@ -344,6 +346,7 @@ function checkArrival() {
     const c = cpById(t.id); c.reached = Date.now(); const n = nextCp();
     S.target = n ? { kind:'cp', id:n.id } : null;
     toast(n ? `${c.name} reached at ${fTime(c.reached)}` : 'All checkpoints reached. Plan complete.');
+    if (!n) setTimeout(() => openSheet('summary'), 600);
   } else { toast(`You’ve reached ${tp.name}`); S.target = null; }
   save();
 }
@@ -403,6 +406,7 @@ function render() {
   $('recBtn').textContent = S.recording ? 'Stop recording' : (S.track.length ? 'Resume recording track' : 'Start recording track');
   $('recBtn').classList.toggle('dark', S.recording);
   $('ovBtn').classList.toggle('on', overview);
+  { const fin = S.cps.length > 0 && S.cps.every(c => c.reached); $('sumChip').style.order = fin ? -1 : ''; $('sumChip').classList.toggle('hot', fin); }
   // panel
   const n = nav(), ri = routeInfo();
   const offOn = n && n.warn && ri && ri.d > 50;
@@ -418,7 +422,7 @@ function render() {
     $('dLab').textContent = 'Distance'; ['sDist', 'sBrg', 'sEta'].forEach(i => $(i).textContent = '—'); $('sEle').textContent = pos ? fEle(pos.alt) : '—';
     $('tKick').textContent = pos ? 'No target' : 'Getting a fix';
     $('tName').textContent = !pos ? 'Finding satellites…' : S.cps.length ? 'Plan complete' : 'Add a checkpoint';
-    if (pos) $('cue').textContent = S.cps.length ? 'All checkpoints reached. Pick one in Checkpoints to go again, or use Backtrack or Nearest exit.' : 'Open Checkpoints to save where you’re standing, add points by coordinates, or import a GPX route.';
+    if (pos) $('cue').textContent = S.cps.length ? 'All checkpoints reached. Open 🏁 Summary to see your times, or use Backtrack or Nearest exit.' : 'Open Checkpoints to save where you’re standing, add points by coordinates, or import a GPX route.';
     $('cue').classList.remove('warn'); $('dialArrow').style.transform = '';
   }
   drawMap(n);
@@ -592,6 +596,48 @@ const head = (t, sub) => `<div class="grab"></div><div class="row" style="align-
 const seg = (key, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-act="set" data-k="${key}" data-v="${v}" class="${String(ST()[key]) === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
 function openSheet(k) { sheet = k; editId = null; renderSheet(); $('sheet').hidden = false; $('scrim').hidden = false; }
 function closeSheet() { sheet = null; $('sheet').hidden = true; $('scrim').hidden = true; }
+/* ---------- trip summary ---------- */
+const fClock = ms => { const t = Math.max(0, Math.round(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s2 = t % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(s2).padStart(2, '0')}` : `${m}:${String(s2).padStart(2, '0')}`; };
+function trip() {
+  const tr = S.track; let d = 0, moving = 0, up = 0, down = 0, ref = null, hi = null, lo = null;
+  for (let i = 0; i < tr.length; i++) {
+    const p = tr[i];
+    if (i) { const q = tr[i - 1], dd = dist(q, p), dt = (p.t - q.t) / 1000; d += dd; if (dt > 0 && dt < 300 && dd / dt > 0.3) moving += dt * 1000; }
+    if (p.alt != null) {
+      hi = hi == null ? p.alt : Math.max(hi, p.alt); lo = lo == null ? p.alt : Math.min(lo, p.alt);
+      if (ref == null) ref = p.alt; else if (p.alt - ref >= 4) { up += p.alt - ref; ref = p.alt; } else if (ref - p.alt >= 4) { down += ref - p.alt; ref = p.alt; }
+    }
+  }
+  const done = S.cps.filter(c => c.reached).sort((a, b) => a.reached - b.reached);
+  const t0 = tr.length ? tr[0].t : done.length ? done[0].reached : null;
+  const t1 = Math.max(tr.length ? tr[tr.length - 1].t : 0, done.length ? done[done.length - 1].reached : 0) || null;
+  return { d, moving, up, down, hi, lo, t0, t1, total: t0 && t1 ? t1 - t0 : 0, done, all: S.cps.length && done.length === S.cps.length };
+}
+function tripPic(w, h) {
+  const pts = [...S.track, ...S.cps]; if (pts.length < 2) return '';
+  const ref = pts[0]; let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  pts.forEach(p => { const q = xy(p, ref); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); });
+  const sc = Math.max((x1 - x0) / (w - 60), (y1 - y0) / (h - 50), 0.2), ox = (w - (x1 - x0) / sc) / 2, oy = (h - (y1 - y0) / sc) / 2;
+  const P = p => { const q = xy(p, ref); return [(ox + (q.x - x0) / sc).toFixed(1), (h - oy - (q.y - y0) / sc).toFixed(1)]; };
+  const line = arr => arr.map((p, i) => (i ? 'L' : 'M') + P(p).join(' ')).join(' ');
+  let s2 = `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;border-radius:20px;background:var(--surface)">`;
+  if (S.cps.length > 1) s2 += `<path d="${line(S.cps)}" fill="none" stroke="#c67139" stroke-width="3" stroke-dasharray="0.1 7" stroke-linecap="round"/>`;
+  if (S.track.length > 1) s2 += `<path d="${line(S.track)}" fill="none" stroke="#56633f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`;
+  S.cps.forEach((c, i) => { const [x, y] = P(c); s2 += `<circle cx="${x}" cy="${y}" r="10" fill="${c.reached ? '#56633f' : '#f5ead8'}" stroke="${c.reached ? '#f5ead8' : '#8c491a'}" stroke-width="2.5"/><text x="${x}" y="${+y + 4}" text-anchor="middle" font-family="Figtree" font-weight="700" font-size="10" fill="${c.reached ? '#f5ead8' : '#643312'}">${i + 1}</text>`; });
+  if (S.track.length) { const [x, y] = P(S.track[0]); s2 += `<circle cx="${x}" cy="${y}" r="6" fill="#2e2b25" stroke="#f5ead8" stroke-width="2"/>`; }
+  return s2 + '</svg>';
+}
+function tripText() {
+  const T = trip(), lines = ['Waymark trip summary'];
+  if (T.t0) lines.push(new Date(T.t0).toLocaleDateString([], { weekday:'short', day:'numeric', month:'short', year:'numeric' }) + `, started ${fTime(T.t0)}`);
+  if (T.d) lines.push(`Distance: ${fDist(T.d)}`);
+  if (T.total) lines.push(`Time: ${fClock(T.total)}${T.moving ? ` (moving ${fClock(T.moving)})` : ''}`);
+  if (T.up || T.down) lines.push(`Climb: +${fEle(T.up)} / −${fEle(T.down)}`);
+  lines.push(`Checkpoints: ${T.done.length} of ${S.cps.length}`);
+  S.cps.forEach((c, i) => { if (c.reached) lines.push(`  ${i + 1}. ${c.name} – ${fTime(c.reached)}${T.t0 ? ` (+${fClock(c.reached - T.t0)})` : ''}`); });
+  return lines.join('\n');
+}
+
 function renderSheet() {
   const el = $('sheet'); let h = '';
   const st = ST();
@@ -640,6 +686,30 @@ function renderSheet() {
       const msg = `My position: ${fmtDD(pos)} (${utm(pos.lat, pos.lon)}), elevation ${fEle(pos.alt)}, ±${fDist(pos.acc)} at ${fTime(pos.t)}. https://maps.google.com/?q=${pos.lat.toFixed(6)},${pos.lon.toFixed(6)}`;
       h += `<div class="g2"><button class="sec" data-act="sheet" data-v="exits">Nearest exit</button><button class="sec" data-act="share" data-v="${esc(msg)}">Share position</button></div>`;
       h += `<div class="card r"><div class="kick" style="color:var(--a800)">Emergency</div><div style="font-size:13px;line-height:1.45">${st.sos ? `Sends your position by text to ${esc(st.sos)}. A text can get through on one bar of signal when a call won’t.` : 'Add an emergency contact number in Settings, and this button texts them your position.'}</div>${st.sos ? `<a class="big" style="text-decoration:none" href="sms:${esc(st.sos.replace(/[^\d+]/g, ''))}?&body=${encodeURIComponent('SOS. ' + msg)}">Text my position to ${esc(st.sos)}</a>` : `<button class="big" data-act="sheet" data-v="settings">Set emergency contact</button>`}</div>`;
+    }
+  } else if (sheet === 'summary') {
+    const T = trip();
+    h = head(T.all ? 'Trip complete 🏁' : 'Trip summary', T.t0 ? `${new Date(T.t0).toLocaleDateString([], { weekday:'short', day:'numeric', month:'short' })} · started ${fTime(T.t0)}` : 'Nothing recorded yet');
+    if (!T.t0) h += `<div class="card">Tap <b>Start recording track</b> when you set off. Your distance, time, climb and checkpoint times will show here.</div>`;
+    else {
+      h += tripPic(520, 260);
+      const pace = T.d > 50 && (T.moving || T.total) ? (T.moving || T.total) / 60000 / (imp() ? T.d / 1609.34 : T.d / 1000) : null;
+      const tile = (k, v) => `<div class="card" style="padding:10px 12px;gap:2px"><small class="mut" style="font-size:11px">${k}</small><b class="h" style="font-size:20px;line-height:1.1">${v}</b></div>`;
+      h += `<div class="g3">${tile('Distance', T.d ? fDist(T.d) : '—')}${tile('Total time', T.total ? fClock(T.total) : '—')}${tile('Moving', T.moving ? fClock(T.moving) : '—')}</div>`;
+      h += `<div class="g3">${tile('Climb', T.up ? '+' + fEle(T.up) : '—')}${tile('Descent', T.down ? '−' + fEle(T.down) : '—')}${tile(imp() ? 'Pace /mi' : 'Pace /km', pace ? fClock(pace * 60000) : '—')}</div>`;
+      if (S.cps.length) {
+        h += `<b style="font-size:13px">Checkpoints · ${T.done.length} of ${S.cps.length}</b><div style="display:flex;flex-direction:column;gap:2px">`;
+        let prevT = T.t0;
+        S.cps.forEach((c, i) => {
+          const split = c.reached && prevT ? c.reached - prevT : null;
+          h += `<div class="item"><span class="badge ${c.reached ? 'done' : ''}">${i + 1}</span><span style="flex:1"><span class="h">${esc(c.name)}</span><small>${c.reached ? `Reached ${fTime(c.reached)}${split != null ? ` · leg ${fClock(split)}` : ''}` : 'Not reached'}</small></span><span class="tag ${c.reached ? 'd' : ''}">${c.reached && T.t0 ? '+' + fClock(c.reached - T.t0) : '—'}</span></div>`;
+          if (c.reached) prevT = c.reached;
+        });
+        h += `</div>`;
+      }
+      if (S.recording) h += `<button class="big dark" data-act="finish">Finish &amp; stop recording</button>`;
+      h += `<div class="g2"><button class="sec" data-act="share" data-v="${esc(tripText())}">Share summary</button><button class="sec" data-act="gpx">Save GPX</button></div>`;
+      h += `<button class="sec" data-act="newTrip" style="color:#8c491a">Start a new trip</button><div class="note">New trip clears the recorded track and marks every checkpoint as to do. Your checkpoints stay saved.</div>`;
     }
   } else if (sheet === 'settings') {
     h = head('Settings', 'Applies everywhere in the app');
@@ -732,6 +802,8 @@ const A = {
   cpDel: el => { const c = cpById(el.dataset.id); if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to delete'; return; } S.cps = S.cps.filter(x => x !== c); if (S.target && S.target.id === c.id) S.target = nextCp() ? { kind:'cp', id:nextCp().id } : null; save(); renderSheet(); schedule(); },
   cpClear: el => { if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to clear all checkpoints'; return; } S.cps = []; if (S.target && S.target.kind === 'cp') S.target = null; save(); renderSheet(); schedule(); },
   gpx: exportGPX,
+  finish: () => { S.recording = false; keepAwake(false); save(); renderSheet(); schedule(); toast('Recording stopped. Nice work!'); },
+  newTrip: el => { if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to start a new trip'; return; } S.track = []; S.recording = false; keepAwake(false); S.cps.forEach(c => c.reached = null); S.target = S.cps.length ? { kind:'cp', id:S.cps[0].id } : null; save(); closeSheet(); schedule(); toast('Ready for a new trip'); },
   back: el => { const to = el.dataset.v, g = backGoal(to); if (S.track.length - 1 <= g) { toast('You’re already there'); return; } let ni = S.track.length - 1; if (pos) { let bd = Infinity; S.track.forEach((c, i) => { if (i < g) return; const d = dist(pos, c); if (d < bd) { bd = d; ni = i; } }); } setTarget({ kind:'back', to, idx:ni }, 'Backtrack on. Follow the dotted trail. Recording pauses until you’re back.'); checkArrival(); schedule(); },
   trackClear: el => { if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to clear the track'; return; } S.track = []; if (S.target && S.target.kind === 'back') S.target = null; save(); renderSheet(); schedule(); },
   exitGo: el => { const e = S.exits.find(x => x.id === el.dataset.id); setTarget({ kind:'exit', id:e.id }, `Heading for ${e.name}`); },
@@ -740,7 +812,7 @@ const A = {
   exClear: el => { if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to delete all exits'; return; } S.exits = []; if (S.target && S.target.kind === 'exit') S.target = null; save(); renderSheet(); schedule(); },
   rejoin: () => { const ri = routeInfo(); if (!ri) return; setTarget({ kind:'point', lat:ri.lat, lon:ri.lon, name:'Nearest point on route', kick:'Returning to route', cue:'Closest point on the line between your checkpoints. Once you’re there, pick your next checkpoint.' }, 'Guiding you to the nearest point on the route'); },
   copy: async el => { try { await navigator.clipboard.writeText(el.dataset.v); toast('Copied'); } catch (e) { toast('Copy not allowed here'); } },
-  share: async el => { try { if (navigator.share) await navigator.share({ text:el.dataset.v }); else { await navigator.clipboard.writeText(el.dataset.v); toast('Position copied'); } } catch (e) {} },
+  share: async el => { try { if (navigator.share) await navigator.share({ text:el.dataset.v }); else { await navigator.clipboard.writeText(el.dataset.v); toast('Copied'); } } catch (e) {} },
   set: el => { S.settings[el.dataset.k] = el.dataset.v; save(); renderSheet(); schedule(); }
 };
 document.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (!el || el.tagName === 'LABEL') return; const f = A[el.dataset.act]; if (f) { e.preventDefault(); f(el); } });
