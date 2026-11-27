@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f5ead8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Waymark</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caprasimo&family=Figtree:wght@400;600;700&display=swap">
+<style>
+:root{
+  --bg:#f5ead8;--surface:#ebddc5;--text:#201e1d;--accent:#c67139;--divider:rgba(32,30,29,.16);
+  --n100:#f9f4ed;--n200:#eee7db;--n300:#dcd3c4;--n400:#c0b6a5;--n500:#a19786;--n600:#82796a;--n700:#645c50;--n800:#474238;--n900:#2e2b25;
+  --a100:#fff2eb;--a200:#ffe1d0;--a300:#ffc6a5;--a600:#b2622d;--a700:#8c491a;--a800:#643312;--a900:#402310;
+  --g100:#f0fae1;--g200:#e1eecc;--g300:#ccdbb2;--g600:#728157;--g700:#56633f;--g800:#3d472b;--g900:#272e1b;
+  --fh:"Caprasimo",Georgia,serif;--fb:"Figtree",system-ui,sans-serif;
+  --sh-sm:0 1px 2px rgba(46,43,37,.14);--sh-md:0 3px 10px rgba(46,43,37,.16);--sh-lg:0 12px 32px rgba(46,43,37,.22);
+  --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:15px/1.5 var(--fb)}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+input,select{font:inherit;font-size:16px;color:var(--text)}
+.h{font-family:var(--fh);font-weight:400}
+.kick{font-size:11px;letter-spacing:.1em;text-transform:uppercase;font-weight:700;color:var(--a700)}
+.mut{color:var(--n700)}
+#map{position:fixed;inset:0;display:block;touch-action:none}
+.top{position:fixed;left:12px;right:12px;top:calc(var(--st) + 10px);display:flex;gap:8px;z-index:10}
+.pill{background:var(--bg);box-shadow:var(--sh-md);border-radius:999px}
+#coordBtn{flex:1;height:52px;display:flex;align-items:center;gap:10px;padding:0 16px 0 9px;text-align:left}
+.ico{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--g200);color:var(--g800)}
+#coordBtn b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+#coordBtn small{display:block;font-size:11px;color:var(--n700);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.round{width:52px;height:52px;flex:none;display:grid;place-items:center;font-weight:700;font-size:13px}
+.side{position:fixed;right:12px;top:calc(var(--st) + 74px);display:flex;flex-direction:column;gap:10px;z-index:10}
+.side button{width:46px;height:46px;display:grid;place-items:center;font-weight:700;font-size:20px}
+.side button.on{background:var(--n900);color:var(--n100)}
+#chips{position:fixed;left:12px;top:calc(var(--st) + 74px);display:flex;flex-direction:column;align-items:flex-start;gap:8px;z-index:10}
+.chip{height:32px;display:flex;align-items:center;gap:7px;padding:0 13px 0 11px;border-radius:999px;font-size:13px;font-weight:700;box-shadow:var(--sh-sm)}
+.chip i{width:8px;height:8px;border-radius:50%;background:currentColor}
+#gpsChip{background:var(--g800);color:var(--g100)}
+#gpsChip.bad{background:var(--a100);color:var(--a800)}
+#offChip{background:var(--a100);color:var(--a800)}
+#recChip{background:var(--n900);color:var(--n100)}
+#recChip i{background:#e5533d;animation:blink 1.2s infinite}
+@keyframes blink{50%{opacity:.25}}
+.panel{position:fixed;left:0;right:0;bottom:0;z-index:12;padding:18px 18px calc(var(--sb) + 18px);background:var(--bg);border-radius:30px 30px 0 0;box-shadow:0 -8px 30px rgba(46,43,37,.14);display:flex;flex-direction:column;gap:12px;max-width:560px;margin:0 auto}
+.row{display:flex;align-items:center;gap:12px}
+#tName{font-size:24px;line-height:1.08;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dial{width:60px;height:60px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--n200);transition:background .3s}
+#dial.ok{background:var(--g200)}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.stats small{display:block;font-size:11px;color:var(--n700)}
+.stats b{display:block;font-family:var(--fh);font-weight:400;font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#cue{padding:10px 14px;border-radius:18px;background:var(--surface);font-size:13px;line-height:1.45;color:var(--n800)}
+#cue.warn{background:var(--a100);color:var(--a800)}
+.scroll{display:flex;gap:8px;overflow-x:auto;margin:0 -18px;padding:0 18px;scrollbar-width:none}
+.scroll::-webkit-scrollbar{display:none}
+.ch{flex:none;height:40px;padding:0 15px;border-radius:999px;border:1.5px solid var(--divider);font-size:13px;font-weight:700;display:flex;align-items:center;gap:6px}
+.ch.hot{border:0;background:var(--a100);color:var(--a800)}
+.big{height:52px;border-radius:999px;background:var(--accent);color:var(--bg);font-family:var(--fh);font-size:16px;display:flex;align-items:center;justify-content:center;gap:9px;width:100%}
+.big:active{background:var(--a700)}
+.big.dark{background:var(--n900)}
+.big.green{background:var(--g800)}
+.sec{height:44px;border-radius:999px;border:1.5px solid var(--divider);font-weight:700;font-size:14px;padding:0 14px}
+.scrim{position:fixed;inset:0;z-index:18;background:rgba(46,43,37,.32)}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:19;max-height:88vh;overflow-y:auto;padding:10px 18px calc(var(--sb) + 28px);background:var(--bg);border-radius:30px 30px 0 0;box-shadow:var(--sh-lg);display:flex;flex-direction:column;gap:14px;max-width:560px;margin:0 auto}
+.grab{width:40px;height:5px;border-radius:999px;background:var(--n300);margin:0 auto}
+.x{width:38px;height:38px;flex:none;border-radius:50%;background:var(--n200);display:grid;place-items:center}
+.card{padding:14px 16px;border-radius:24px;background:var(--surface);display:flex;flex-direction:column;gap:8px}
+.card.g{background:var(--g200);color:var(--g900)}
+.card.r{background:var(--a100);color:var(--a900)}
+.item{display:flex;align-items:center;gap:12px;padding:10px 12px 10px 10px;border-radius:22px;text-align:left;width:100%}
+.item.t{background:var(--a100)}
+.badge{width:38px;height:38px;flex:none;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;border:2.5px solid var(--a700);color:var(--a800);background:var(--bg)}
+.badge.done{background:var(--g700);border-color:transparent;color:var(--bg)}
+.badge.t{background:var(--accent);border-color:transparent;color:var(--bg)}
+.badge.sq{border-radius:12px;background:var(--n900);border-color:transparent;color:var(--n100)}
+.item .h{font-size:16px;line-height:1.15;display:block}
+.item small{display:block;font-size:12px;color:var(--n700)}
+.tag{font-size:11px;font-weight:700;padding:3px 10px;border-radius:999px;background:var(--n200);white-space:nowrap}
+.tag.t{background:var(--accent);color:var(--bg)}.tag.d{background:var(--g100);color:var(--g800)}
+.ed{display:flex;flex-wrap:wrap;gap:6px;padding:0 10px 8px 60px}
+.ed .sec{height:36px;font-size:13px}
+.inp{width:100%;height:46px;border-radius:999px;border:1.5px solid var(--divider);background:var(--n100);padding:0 16px}
+.inp:focus{outline:2px solid var(--accent);outline-offset:0}
+.seg{display:flex;gap:4px;padding:4px;border-radius:999px;background:var(--n200)}
+.seg button{flex:1;height:38px;border-radius:999px;font-size:13px;font-weight:700;color:var(--n700)}
+.seg button.on{background:var(--bg);color:var(--text);box-shadow:var(--sh-sm)}
+.kv{display:flex;align-items:center;gap:12px;padding:8px 2px}
+.kv span{flex:1}
+.kv small{display:block;font-size:11px;color:var(--n700)}
+.kv b{font-size:16px;font-variant-numeric:tabular-nums;word-break:break-word}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.note{font-size:12px;color:var(--n700);line-height:1.45}
+#compass{position:fixed;inset:0;z-index:22;background:var(--bg);padding:calc(var(--st) + 18px) 20px calc(var(--sb) + 24px);display:flex;flex-direction:column;gap:16px;overflow-y:auto}
+#cDial{width:min(86vw,360px);aspect-ratio:1;align-self:center;display:block}
+#turn{align-self:center;padding:10px 18px;border-radius:999px;background:var(--a100);color:var(--a800);font-family:var(--fh);font-size:18px;text-align:center}
+#turn.ok{background:var(--g200);color:var(--g900)}
+#toast{position:fixed;left:20px;right:20px;top:calc(var(--st) + 14px);z-index:40;display:flex;justify-content:center;pointer-events:none}
+#toast div{padding:12px 18px;border-radius:999px;background:var(--n900);color:var(--n100);font-size:13px;font-weight:600;box-shadow:var(--sh-lg);text-align:center}
+#intro{position:fixed;inset:0;z-index:30;background:var(--bg);display:flex;flex-direction:column;justify-content:center;gap:16px;padding:32px 26px calc(var(--sb) + 32px);max-width:520px;margin:0 auto}
+#intro h1{font-family:var(--fh);font-weight:400;font-size:46px;margin:0;line-height:1}
+#intro p{margin:0;color:var(--n800)}
+[hidden]{display:none!important}
+@keyframes pulse{0%{r:14;opacity:.6}100%{r:40;opacity:0}}
+.pulse{animation:pulse 1.8s ease-out infinite}
+@media (prefers-reduced-motion:reduce){.pulse,#recChip i{animation:none}}
+</style>
+</head>
+<body>
+<svg id="map" aria-label="Map of your track and checkpoints"></svg>
+
+<div class="top">
+  <button id="coordBtn" class="pill" data-act="sheet" data-v="locate">
+    <span class="ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M2 12h3M19 12h3M12 2v3M12 19v3"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/></svg></span>
+    <span style="flex:1"><b id="coordTxt">Waiting for GPS…</b><small id="coordSub">Allow location when asked</small></span>
+  </button>
+  <button class="pill round" data-act="sheet" data-v="settings" id="unitBadge" aria-label="Settings">km</button>
+</div>
+<div class="side">
+  <button class="pill" data-act="compass" aria-label="Compass"><svg id="miniC" width="30" height="30" viewBox="0 0 30 30"><polygon points="15,3 19,15 11,15" fill="#c67139"/><polygon points="15,27 19,15 11,15" fill="#a19786"/></svg></button>
+  <button class="pill" data-act="zoom" data-v="0.5" aria-label="Zoom in">+</button>
+  <button class="pill" data-act="zoom" data-v="2" aria-label="Zoom out">−</button>
+  <button class="pill" id="ovBtn" data-act="overview" aria-label="Show everything"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14.1 5.5 9.9 3.4a2 2 0 0 0-1.8 0L3.6 5.7a1 1 0 0 0-.6.9v12.8a1 1 0 0 0 1.5.9l3.6-1.8a2 2 0 0 1 1.8 0l4.2 2.1a2 2 0 0 0 1.8 0l4.6-2.3a1 1 0 0 0 .5-.9V4.6a1 1 0 0 0-1.4-.9l-3.7 1.8a2 2 0 0 1-1.8 0ZM15 5.8v15M9 3.2v15"/></svg></button>
+</div>
+<div id="chips">
+  <div class="chip" id="gpsChip"><i></i><span id="gpsTxt">No fix yet</span></div>
+  <div class="chip" id="recChip" hidden><i></i><span id="recTxt">Recording</span></div>
+  <div class="chip" id="offChip" hidden><i></i><span id="offTxt"></span></div>
+</div>
+
+<div class="panel" id="panel">
+  <div class="row">
+    <div style="flex:1">
+      <div class="kick" id="tKick">No target</div>
+      <div class="h" id="tName">Add a checkpoint</div>
+    </div>
+    <button id="dial" data-act="compass" aria-label="Open compass"><svg width="60" height="60" viewBox="0 0 62 62"><circle cx="31" cy="31" r="27" fill="none" stroke="#dcd3c4" stroke-width="2"/><g id="dialArrow" style="transform-origin:31px 31px"><polygon id="dialPoly" points="31,9 39,33 31,28 23,33" fill="#c67139"/></g></svg></button>
+  </div>
+  <div class="stats">
+    <div><small id="dLab">Distance</small><b id="sDist">—</b></div>
+    <div><small>Bearing</small><b id="sBrg">—</b></div>
+    <div><small>Elevation</small><b id="sEle">—</b></div>
+    <div><small>ETA</small><b id="sEta">—</b></div>
+  </div>
+  <div id="cue">Waymark uses your phone’s satellite GPS, so it works with no signal. Save checkpoints as you go, or add them by coordinates.</div>
+  <div class="scroll">
+    <button class="ch" data-act="sheet" data-v="plan">◉ Checkpoints</button>
+    <button class="ch" data-act="sheet" data-v="back">↩ Backtrack</button>
+    <button class="ch" data-act="sheet" data-v="exits">⇥ Nearest exit</button>
+    <button class="ch hot" data-act="sheet" data-v="locate">? I’m lost</button>
+  </div>
+  <button class="big" id="recBtn" data-act="rec">Start recording track</button>
+</div>
+
+<div class="scrim" id="scrim" data-act="close" hidden></div>
+<div class="sheet" id="sheet" hidden></div>
+
+<div id="compass" hidden>
+  <div class="row" style="align-items:flex-start">
+    <div style="flex:1"><div class="kick" id="cKick"></div><div class="h" id="cName" style="font-size:26px;line-height:1.05"></div></div>
+    <button class="x" data-act="closeCompass" aria-label="Close">✕</button>
+  </div>
+  <svg id="cDial" viewBox="0 0 330 330"></svg>
+  <div id="turn">—</div>
+  <div class="card g3" style="display:grid">
+    <div><small class="mut" id="cdLab">Distance</small><div class="h" style="font-size:19px" id="cDist">—</div></div>
+    <div><small class="mut">Back bearing</small><div class="h" style="font-size:19px" id="cBack">—</div></div>
+    <div><small class="mut">Facing</small><div class="h" style="font-size:19px" id="cFace">—</div></div>
+  </div>
+  <button class="big green" id="cPerm" data-act="perm" hidden>Turn on compass</button>
+  <div class="note" style="text-align:center" id="cNote"></div>
+</div>
+
+<div id="intro" hidden>
+  <h1>Waymark</h1>
+  <p>Checkpoint navigation for the hill and the street. Waymark works out your position from satellites, so it works with no signal or data.</p>
+  <div class="card"><b>Before you go</b><div class="note" style="color:var(--n800)">Keep this page open with the screen on while you record. Phones pause GPS for web pages when the screen locks. Add Waymark to your home screen so it opens offline.</div></div>
+  <button class="big" data-act="start">Allow location & compass</button>
+</div>
+
+<div id="toast" hidden><div id="toastTxt"></div></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const R = 6371008.8, rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
+const N360 = a => ((a % 360) + 360) % 360;
+const REL = a => { a = N360(a); return a > 180 ? a - 360 : a; };
+const WIND = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+const CARD = b => WIND[Math.round(N360(b) / 22.5) % 16];
+const dist = (a, b) => { const dLa = rad(b.lat - a.lat), dLo = rad(b.lon - a.lon); const h = Math.sin(dLa/2)**2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLo/2)**2; return 2 * R * Math.asin(Math.min(1, Math.sqrt(h))); };
+const brg = (a, b) => { const y = Math.sin(rad(b.lon - a.lon)) * Math.cos(rad(b.lat)); const x = Math.cos(rad(a.lat)) * Math.sin(rad(b.lat)) - Math.sin(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.cos(rad(b.lon - a.lon)); return N360(deg(Math.atan2(y, x))); };
+const xy = (p, o) => ({ x: rad(p.lon - o.lon) * R * Math.cos(rad(o.lat)), y: rad(p.lat - o.lat) * R });
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+/* ---------- saved state ---------- */
+const KEY = 'waymark.v1';
+const DEF = { settings:{ units:'metric', bfmt:'deg', coord:'dd', north:'true', decl:0, arrive:20, speed:4, sos:'' }, cps:[], exits:[], track:[], recording:false, target:null, seen:false };
+let S;
+try { S = Object.assign(structuredClone(DEF), JSON.parse(localStorage.getItem(KEY) || '{}')); S.settings = Object.assign({}, DEF.settings, S.settings); } catch (e) { S = structuredClone(DEF); }
+let saveT; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }, 300); };
+
+/* ---------- live state ---------- */
+let pos = null, magHead = null, headSrc = null, sheet = null, editId = null, mpp = 2, overview = false, wake = null, toastT;
+const toast = m => { $('toastTxt').textContent = m; $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, 2600); };
+
+/* ---------- formatting ---------- */
+const ST = () => S.settings;
+const imp = () => ST().units === 'imperial';
+const fDist = m => imp() ? (m < 305 ? `${Math.max(10, Math.round(m * 3.281 / 10) * 10).toLocaleString()} ft` : `${(m / 1609.34).toFixed(m < 16093 ? 2 : 1)} mi`) : (m < 1000 ? `${Math.max(5, Math.round(m / 5) * 5)} m` : `${(m / 1000).toFixed(m < 10000 ? 2 : 1)} km`);
+const fEle = m => m == null ? '—' : imp() ? `${Math.round(m * 3.281).toLocaleString()} ft` : `${Math.round(m).toLocaleString()} m`;
+const fDelta = m => m == null ? '—' : (m >= 0 ? '+' : '−') + fEle(Math.abs(m));
+const disp = b => N360(b - (ST().north === 'magnetic' ? +ST().decl || 0 : 0));
+const fBrg = b => { b = disp(b); return ST().bfmt === 'mils' ? `${String(Math.round(b * 6400 / 360) % 6400).padStart(4, '0')} mil` : `${String(Math.round(b) % 360).padStart(3, '0')}°`; };
+const fBrgL = b => `${fBrg(b)} ${CARD(b)}`;
+const fDur = min => { min = Math.max(1, Math.round(min)); const h = Math.floor(min / 60), m = min % 60; return h ? `${h}h ${String(m).padStart(2, '0')}` : `${m} min`; };
+const eta = (m, climb) => fDur(m / (ST().speed * 1000 / 60) + Math.max(0, climb || 0) / 10);
+const fTime = t => new Date(t).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' });
+const dms = (v, p, n) => { const a = Math.abs(v), d = Math.floor(a), mf = (a - d) * 60, mm = Math.floor(mf), ss = ((mf - mm) * 60).toFixed(1); return `${d}°${String(mm).padStart(2, '0')}′${ss.padStart(4, '0')}″${v >= 0 ? p : n}`; };
+function utm(lat, lon) {
+  const zone = Math.floor((lon + 180) / 6) + 1, band = 'CDEFGHJKLMNPQRSTUVWXX'[Math.max(0, Math.min(20, Math.floor((lat + 80) / 8)))];
+  const a = 6378137, f = 1 / 298.257223563, k0 = 0.9996, e2 = f * (2 - f), ep2 = e2 / (1 - e2);
+  const phi = rad(lat), lam = rad(lon), lam0 = rad((zone - 1) * 6 - 180 + 3);
+  const sn = Math.sin(phi), cs = Math.cos(phi), tn = Math.tan(phi);
+  const N = a / Math.sqrt(1 - e2 * sn * sn), T = tn * tn, C = ep2 * cs * cs, A = cs * (lam - lam0);
+  const M = a * ((1 - e2/4 - 3*e2**2/64 - 5*e2**3/256) * phi - (3*e2/8 + 3*e2**2/32 + 45*e2**3/1024) * Math.sin(2*phi) + (15*e2**2/256 + 45*e2**3/1024) * Math.sin(4*phi) - (35*e2**3/3072) * Math.sin(6*phi));
+  const E = k0 * N * (A + (1 - T + C) * A**3 / 6 + (5 - 18*T + T*T + 72*C - 58*ep2) * A**5 / 120) + 500000;
+  let No = k0 * (M + N * tn * (A*A/2 + (5 - T + 9*C + 4*C*C) * A**4 / 24 + (61 - 58*T + T*T + 600*C - 330*ep2) * A**6 / 720));
+  if (lat < 0) No += 10000000;
+  return `${zone}${band} ${Math.round(E)} E ${Math.round(No)} N`;
+}
+const fmtDD = p => `${p.lat.toFixed(5)}°, ${p.lon.toFixed(5)}°`;
+const fmtDMS = p => `${dms(p.lat, 'N', 'S')} ${dms(p.lon, 'E', 'W')}`;
+const fmtC = p => ST().coord === 'dms' ? fmtDMS(p) : ST().coord === 'utm' ? utm(p.lat, p.lon) : fmtDD(p);
+function parseCoord(s) {
+  s = s.trim().toUpperCase().replace(/[’′']/g, "'").replace(/[″"]/g, '"');
+  const dd = s.match(/^(-?\d+(?:\.\d+)?)\s*[°]?\s*([NS])?[\s,;]+(-?\d+(?:\.\d+)?)\s*[°]?\s*([EW])?$/);
+  if (dd) { let la = +dd[1], lo = +dd[3]; if (dd[2] === 'S') la = -Math.abs(la); if (dd[4] === 'W') lo = -Math.abs(lo); if (Math.abs(la) <= 90 && Math.abs(lo) <= 180) return { lat:la, lon:lo }; }
+  const parts = [...s.matchAll(/(\d+(?:\.\d+)?)\s*°\s*(?:(\d+(?:\.\d+)?)\s*'\s*)?(?:(\d+(?:\.\d+)?)\s*"\s*)?([NSEW])/g)];
+  if (parts.length === 2) {
+    const v = m => (+m[1] + (+m[2] || 0) / 60 + (+m[3] || 0) / 3600) * (m[4] === 'S' || m[4] === 'W' ? -1 : 1);
+    const la = parts.find(m => 'NS'.includes(m[4])), lo = parts.find(m => 'EW'.includes(m[4]));
+    if (la && lo) return { lat:v(la), lon:v(lo) };
+  }
+  return null;
+}
+
+/* ---------- heading ---------- */
+const trueHead = () => magHead != null ? N360(magHead + (+ST().decl || 0)) : (pos && pos.course != null && pos.speed > 0.7 ? pos.course : null);
+function onOrient(e) {
+  let h = null;
+  if (e.webkitCompassHeading != null) h = e.webkitCompassHeading;
+  else if (e.absolute && e.alpha != null) h = 360 - e.alpha;
+  if (h == null) return;
+  const so = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+  h = N360(h + so);
+  magHead = magHead == null ? h : N360(magHead + REL(h - magHead) * 0.25);
+  headSrc = 'compass'; schedule();
+}
+let orientOn = false;
+async function enableCompass() {
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
+      const r = await DeviceOrientationEvent.requestPermission(); if (r !== 'granted') { toast('Compass permission was declined'); return; }
+    }
+    if (!orientOn) { orientOn = true; window.addEventListener('ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation', onOrient); }
+    setTimeout(() => { if (magHead == null) toast('No compass reading. Heading will come from GPS while you walk.'); schedule(); }, 2500);
+  } catch (e) { toast('Compass is not available on this device'); }
+}
+
+/* ---------- GPS ---------- */
+let watchId = null;
+function startGPS() {
+  if (!('geolocation' in navigator)) { $('gpsTxt').textContent = 'No GPS in this browser'; $('gpsChip').classList.add('bad'); return; }
+  if (watchId != null) return;
+  watchId = navigator.geolocation.watchPosition(onFix, err => {
+    $('gpsChip').classList.add('bad');
+    $('gpsTxt').textContent = err.code === 1 ? 'Location blocked' : 'Searching for satellites…';
+    if (err.code === 1) $('cue').textContent = 'Location is blocked. Allow location for this site in your browser settings, then reload.';
+  }, { enableHighAccuracy:true, maximumAge:1000, timeout:30000 });
+}
+function onFix(p) {
+  const c = p.coords;
+  pos = { lat:c.latitude, lon:c.longitude, alt:c.altitude, acc:c.accuracy, speed:c.speed, course:(c.heading != null && !isNaN(c.heading)) ? c.heading : null, t:p.timestamp };
+  if (S.recording && pos.acc < 60 && !(S.target && S.target.kind === 'back')) {
+    const last = S.track[S.track.length - 1];
+    if (!last || dist(last, pos) > Math.max(6, pos.acc / 2)) { S.track.push({ lat:+pos.lat.toFixed(6), lon:+pos.lon.toFixed(6), alt:pos.alt != null ? Math.round(pos.alt) : null, t:pos.t }); save(); }
+  }
+  checkArrival(); schedule();
+}
+
+/* ---------- targets ---------- */
+const cpById = id => S.cps.find(c => c.id === id);
+const nextCp = () => S.cps.find(c => !c.reached);
+function lastReachedIdx() { let k = -1; S.cps.forEach((c, i) => { if (c.reached) k = i; }); return k; }
+function setTarget(t, msg) { S.target = t; save(); closeSheet(); if (msg) toast(msg); schedule(); }
+function backGoal(to) {
+  if (to === 'start') return 0;
+  const k = lastReachedIdx(); if (k < 0) return 0;
+  const cp = S.cps[k]; let bi = 0, bd = Infinity;
+  S.track.forEach((c, i) => { const d = dist(c, cp); if (d < bd) { bd = d; bi = i; } });
+  return bi;
+}
+function targetPt() {
+  const t = S.target; if (!t) return null;
+  if (t.kind === 'cp') return cpById(t.id) || null;
+  if (t.kind === 'exit') return S.exits.find(e => e.id === t.id) || null;
+  if (t.kind === 'back') return S.track[t.idx] || null;
+  if (t.kind === 'point') return t;
+  return null;
+}
+function checkArrival() {
+  const t = S.target, tp = targetPt(); if (!pos || !t) return;
+  if (!tp) { S.target = null; return; }
+  const d = dist(pos, tp), r = Math.max(+ST().arrive || 20, Math.min(pos.acc || 0, 40));
+  if (t.kind === 'back') {
+    // find the earliest breadcrumb (towards the goal) that we're standing on, and aim for the one before it
+    const goal = backGoal(t.to), th = Math.max(12, r * .6);
+    let j = -1; for (let i = goal; i <= t.idx; i++) if (dist(pos, S.track[i]) < th) { j = i; break; }
+    if (j < 0) return;
+    if (j <= goal) { toast(`Back at ${t.to === 'start' ? 'your start point' : 'your last checkpoint'}`); S.target = nextCp() ? { kind:'cp', id:nextCp().id } : null; }
+    else t.idx = j - 1;
+    save();
+    return;
+  }
+  if (d > r) return;
+  if (t.kind === 'cp') {
+    const c = cpById(t.id); c.reached = Date.now(); const n = nextCp();
+    S.target = n ? { kind:'cp', id:n.id } : null;
+    toast(n ? `${c.name} reached at ${fTime(c.reached)}` : 'All checkpoints reached. Plan complete.');
+  } else { toast(`You’ve reached ${tp.name}`); S.target = null; }
+  save();
+}
+function routeInfo() {
+  // nearest point on the planned line through checkpoints
+  if (!pos || S.cps.length < 2) return null;
+  let best = null;
+  for (let i = 0; i < S.cps.length - 1; i++) {
+    const a = xy(S.cps[i], pos), b = xy(S.cps[i + 1], pos), dx = b.x - a.x, dy = b.y - a.y, L = dx*dx + dy*dy || 1;
+    const t = Math.max(0, Math.min(1, -(a.x * dx + a.y * dy) / L)), px = a.x + t * dx, py = a.y + t * dy, d = Math.hypot(px, py);
+    if (!best || d < best.d) best = { d, i, lat: pos.lat + deg(py / R), lon: pos.lon + deg(px / (R * Math.cos(rad(pos.lat)))) };
+  }
+  return best;
+}
+const exitsSorted = () => pos ? S.exits.map(e => ({ e, d:dist(pos, e) })).sort((a, b) => a.d - b.d) : S.exits.map(e => ({ e, d:null }));
+
+/* ---------- navigation numbers ---------- */
+function nav() {
+  const t = S.target, tp = targetPt();
+  if (!pos || !tp) return null;
+  let d = dist(pos, tp), follow = tp, label = 'Straight line', kick = '', name = '', cue = '', warn = false;
+  if (t.kind === 'cp') {
+    const i = S.cps.indexOf(tp); kick = `Next checkpoint · ${i + 1} of ${S.cps.length}`; name = tp.name;
+    const prev = S.cps[i - 1];
+    if (prev && prev.reached) {
+      const a = xy(prev, pos), b = xy(tp, pos), dx = b.x - a.x, dy = b.y - a.y, L = dx*dx + dy*dy || 1;
+      const k = Math.max(0, Math.min(1, -(a.x*dx + a.y*dy) / L)), off = Math.hypot(a.x + k*dx, a.y + k*dy);
+      if (off > 50) { warn = true; cue = `You’re ${fDist(off)} off the line from ${prev.name}. Head straight for ${tp.name} on ${fBrgL(brg(pos, tp))}, or tap I’m lost to rejoin the line.`; }
+    }
+    if (!cue) cue = `Walk ${fDist(d)} on ${fBrgL(brg(pos, tp))} to ${tp.name}. Check the ground before you commit to a straight line.`;
+  } else if (t.kind === 'back') {
+    const goal = backGoal(t.to); let L = d; for (let i = t.idx; i > goal; i--) L += dist(S.track[i], S.track[i - 1]);
+    d = L; label = 'By your track'; kick = 'Backtracking your track'; name = t.to === 'start' ? 'Start point' : 'Last checkpoint';
+    cue = `Retracing ${t.idx - goal + 1} breadcrumbs in reverse. Next one is ${fDist(dist(pos, tp))} away on ${fBrgL(brg(pos, tp))}.`;
+  } else if (t.kind === 'exit') {
+    kick = `Exit · ${tp.type}`; name = tp.name; cue = `${fDist(d)} in a straight line on ${fBrgL(brg(pos, tp))}. Check the ground before you follow a bearing across open country.`;
+  } else { kick = t.kick || 'Going to'; name = t.name; cue = t.cue || `${fDist(d)} on ${fBrgL(brg(pos, tp))}.`; }
+  const b = brg(pos, follow), h = trueHead(), rel = h == null ? null : REL(b - h);
+  const climb = (tp.alt != null && pos.alt != null) ? tp.alt - pos.alt : null;
+  return { d, b, rel, label, kick, name, cue, warn, climb, eta:eta(d, climb), tp };
+}
+
+/* ---------- render ---------- */
+let raf = 0; const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); };
+function render() {
+  const h = trueHead();
+  // top
+  $('unitBadge').textContent = imp() ? 'mi' : 'km';
+  if (pos) {
+    $('coordTxt').textContent = fmtC(pos);
+    $('coordSub').textContent = `±${fDist(pos.acc).replace(/^(\d+) /, '$1 ')} · ${fEle(pos.alt)} · ${navigator.onLine ? 'Online' : 'Offline · satellite GPS'}`;
+    const bad = pos.acc > 50; $('gpsChip').classList.toggle('bad', bad);
+    $('gpsTxt').textContent = bad ? `Weak fix · ±${fDist(pos.acc)}` : `GPS ±${fDist(pos.acc)}`;
+  }
+  $('miniC').style.transform = h == null ? '' : `rotate(${-h}deg)`;
+  $('recChip').hidden = !S.recording; $('recTxt').textContent = `Recording · ${S.track.length} points`;
+  $('recBtn').textContent = S.recording ? 'Stop recording' : (S.track.length ? 'Resume recording track' : 'Start recording track');
+  $('recBtn').classList.toggle('dark', S.recording);
+  $('ovBtn').classList.toggle('on', overview);
+  // panel
+  const n = nav(), ri = routeInfo();
+  const offOn = n && n.warn && ri && ri.d > 50;
+  $('offChip').hidden = !offOn; if (offOn) $('offTxt').textContent = `Off route · ${fDist(ri.d)}`;
+  if (n) {
+    $('tKick').textContent = n.kick; $('tName').textContent = n.name; $('dLab').textContent = n.label;
+    $('sDist').textContent = fDist(n.d); $('sBrg').textContent = fBrg(n.b); $('sEle').textContent = fDelta(n.climb); $('sEta').textContent = n.eta;
+    $('cue').textContent = n.cue; $('cue').classList.toggle('warn', n.warn);
+    const ok = n.rel != null && Math.abs(n.rel) < 8;
+    $('dialArrow').style.transform = `rotate(${n.rel != null ? n.rel : n.b}deg)`;
+    $('dial').classList.toggle('ok', ok); $('dialPoly').setAttribute('fill', ok ? '#56633f' : '#c67139');
+  } else {
+    $('dLab').textContent = 'Distance'; ['sDist', 'sBrg', 'sEta'].forEach(i => $(i).textContent = '—'); $('sEle').textContent = pos ? fEle(pos.alt) : '—';
+    $('tKick').textContent = pos ? 'No target' : 'Getting a fix';
+    $('tName').textContent = !pos ? 'Finding satellites…' : S.cps.length ? 'Plan complete' : 'Add a checkpoint';
+    if (pos) $('cue').textContent = S.cps.length ? 'All checkpoints reached. Pick one in Checkpoints to go again, or use Backtrack or Nearest exit.' : 'Open Checkpoints to save where you’re standing, add points by coordinates, or import a GPX route.';
+    $('cue').classList.remove('warn'); $('dialArrow').style.transform = '';
+  }
+  drawMap(n);
+  if (!$('compass').hidden) drawCompass(n);
+}
+
+function drawMap(n) {
+  const svg = $('map'), W = innerWidth, H = innerHeight;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const panelH = $('panel').offsetHeight, cx = W / 2, cy = Math.max(170, (H - panelH) * 0.55 + 20);
+  let o = pos || S.track[S.track.length - 1] || S.cps[0];
+  if (!o) { svg.innerHTML = `<rect width="${W}" height="${H}" fill="#f5ead8"/><text x="${cx}" y="${cy}" text-anchor="middle" font-family="Figtree" font-size="15" fill="#645c50">Waiting for your first GPS fix…</text>`; return; }
+  let scale = mpp;
+  const pts = [...S.track, ...S.cps, ...S.exits, ...(pos ? [pos] : [])];
+  if (overview && pts.length > 1) {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; const ref = pts[0];
+    pts.forEach(p => { const q = xy(p, ref); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); });
+    o = { lat: ref.lat + deg((y0 + y1) / 2 / R), lon: ref.lon + deg((x0 + x1) / 2 / (R * Math.cos(rad(ref.lat)))) };
+    scale = Math.max((x1 - x0) / (W - 80), (y1 - y0) / Math.max(120, cy * 2 - 260), 0.5);
+  }
+  const P = p => { const q = xy(p, o); return [cx + q.x / scale, cy - q.y / scale]; };
+  const line = arr => arr.map((p, i) => (i ? 'L' : 'M') + P(p).map(v => v.toFixed(1)).join(' ')).join(' ');
+  let s = `<rect width="${W}" height="${H}" fill="#f5ead8"/>`;
+  // grid at a round step
+  const steps = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000];
+  const step = steps.find(v => v / scale > 70) || 50000, gx = Math.round(xy(o, { lat:0, lon:0 }).x) % step, gy = Math.round(xy(o, { lat:0, lon:0 }).y) % step;
+  let g = '';
+  for (let x = cx - gx / scale - Math.ceil(cx / (step / scale)) * step / scale; x < W; x += step / scale) g += `M${x.toFixed(1)} 0V${H}`;
+  for (let y = cy + gy / scale - Math.ceil(cy / (step / scale)) * step / scale; y < H; y += step / scale) g += `M0 ${y.toFixed(1)}H${W}`;
+  s += `<path d="${g}" stroke="#dcd3c4" stroke-width="1"/>`;
+  // planned route
+  if (S.cps.length > 1) {
+    s += `<path d="${line(S.cps)}" fill="none" stroke="#f9f4ed" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>`;
+    s += `<path d="${line(S.cps)}" fill="none" stroke="#c67139" stroke-width="4" stroke-dasharray="0.1 9" stroke-linecap="round"/>`;
+    const k = lastReachedIdx(); if (k > 0) s += `<path d="${line(S.cps.slice(0, k + 1))}" fill="none" stroke="#56633f" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+  }
+  // track
+  if (S.track.length) s += `<path d="${line(pos ? [...S.track, pos] : S.track)}" fill="none" stroke="#2e2b25" stroke-width="3" stroke-dasharray="0.1 5.5" stroke-linecap="round" stroke-linejoin="round" opacity="${S.target && S.target.kind === 'back' ? 1 : .6}"/>`;
+  // line to target
+  if (n && pos) { const [a, b] = P(pos), [c, d] = P(n.tp); s += `<path d="M${a} ${b}L${c} ${d}" stroke="#8c491a" stroke-width="2.5" stroke-dasharray="7 6" stroke-linecap="round"/><circle cx="${c}" cy="${d}" r="14" fill="none" stroke="#c67139" stroke-width="3" class="pulse"/>`; }
+  // exits
+  S.exits.forEach(e => { const [x, y] = P(e); s += `<rect x="${x - 10}" y="${y - 10}" width="20" height="20" rx="6" fill="#2e2b25"/><path d="M${x - 5} ${y}H${x + 5}M${x + 1} ${y - 4}L${x + 5} ${y}L${x + 1} ${y + 4}" stroke="#f5ead8" stroke-width="2" fill="none" stroke-linecap="round"/><text x="${x + 15}" y="${y + 4}" class="lb">${esc(e.name)}</text>`; });
+  // checkpoints
+  S.cps.forEach((c, i) => {
+    const [x, y] = P(c), isT = S.target && S.target.kind === 'cp' && S.target.id === c.id;
+    const fill = isT ? '#c67139' : c.reached ? '#56633f' : '#f5ead8', st = isT || c.reached ? '#f5ead8' : '#8c491a', fg = isT || c.reached ? '#f5ead8' : '#643312';
+    s += `<circle cx="${x}" cy="${y}" r="12" fill="${fill}" stroke="${st}" stroke-width="3"/><text x="${x}" y="${y + 4}" text-anchor="middle" font-family="Figtree" font-weight="700" font-size="11" fill="${fg}">${i + 1}</text><text x="${x + 17}" y="${y + 4}" class="lb">${esc(c.name)}</text>`;
+  });
+  // you
+  if (pos) {
+    const [x, y] = P(pos), h = trueHead(), ar = pos.acc / scale;
+    if (ar > 14) s += `<circle cx="${x}" cy="${y}" r="${Math.min(ar, 400)}" fill="#c67139" opacity=".12"/>`;
+    if (h != null) s += `<path d="M0 0L-14 -40A42 42 0 0 1 14 -40Z" fill="#c67139" opacity=".28" transform="translate(${x} ${y}) rotate(${h})"/>`;
+    s += `<circle cx="${x}" cy="${y}" r="11" fill="#f9f4ed"/><circle cx="${x}" cy="${y}" r="7.5" fill="#c67139"/>`;
+  }
+  // scale bar + north
+  const sbY = cy + 0; const bar = step / scale;
+  s += `<g font-family="Figtree" font-size="11" font-weight="700" fill="#474238"><path d="M14 ${H - panelH - 18}h${bar.toFixed(1)}" stroke="#474238" stroke-width="3"/><text x="14" y="${H - panelH - 26}">${fDist(step)}</text><text x="${W - 22}" y="${H - panelH - 16}" text-anchor="middle">N↑</text></g>`;
+  s = s.replace(/class="lb"/g, 'font-family="Figtree" font-weight="700" font-size="11" fill="#2e2b25" stroke="#f5ead8" stroke-width="4" paint-order="stroke" stroke-linejoin="round"');
+  svg.innerHTML = s;
+}
+
+function drawCompass(n) {
+  const h = trueHead(), svg = $('cDial');
+  $('cKick').textContent = n ? n.kick : 'Compass'; $('cName').textContent = n ? n.name : 'No target';
+  $('cPerm').hidden = magHead != null;
+  $('cNote').textContent = magHead != null ? `Heading from the phone’s compass · ${ST().north === 'magnetic' ? 'magnetic north' : 'true north'}. Hold the phone flat, away from metal.` : h != null ? 'Heading from GPS while you walk. Turn on the compass for heading when standing still.' : 'Turn on the compass, or start walking so GPS can work out your heading.';
+  let ticks = '', maj = '';
+  for (let i = 0; i < 72; i++) { const a = rad(i * 5), M = i % 6 === 0, r1 = 138, r2 = M ? 116 : 126; const d = `M${(165 + Math.sin(a) * r1).toFixed(1)} ${(165 - Math.cos(a) * r1).toFixed(1)}L${(165 + Math.sin(a) * r2).toFixed(1)} ${(165 - Math.cos(a) * r2).toFixed(1)}`; M ? maj += d : ticks += d; }
+  const rot = h == null ? 0 : -h, ok = n && n.rel != null && Math.abs(n.rel) < 8, col = ok ? '#56633f' : '#c67139';
+  svg.innerHTML = `<polygon points="165,2 175,20 155,20" fill="#2e2b25"/><circle cx="165" cy="165" r="140" fill="#ebddc5"/>
+  <g transform="rotate(${rot} 165 165)"><path d="${ticks}" stroke="#a19786" stroke-width="1.5" stroke-linecap="round"/><path d="${maj}" stroke="#2e2b25" stroke-width="3" stroke-linecap="round"/>
+  <g font-family="Caprasimo" font-size="22" text-anchor="middle"><text x="165" y="72" fill="#8c491a">N</text><text x="268" y="173" fill="#2e2b25">E</text><text x="165" y="276" fill="#2e2b25">S</text><text x="62" y="173" fill="#2e2b25">W</text></g>
+  ${n ? `<g transform="rotate(${n.b} 165 165)"><line x1="165" y1="165" x2="165" y2="44" stroke="${col}" stroke-width="4" stroke-linecap="round"/><polygon points="165,30 179,60 165,52 151,60" fill="${col}"/><circle cx="165" cy="282" r="7" fill="#728157"/></g>` : ''}</g>
+  <circle cx="165" cy="165" r="70" fill="#f5ead8"/><text x="165" y="172" text-anchor="middle" font-family="Caprasimo" font-size="34" fill="#201e1d">${n ? fBrg(n.b) : h != null ? fBrg(h) : '—'}</text>
+  <text x="165" y="198" text-anchor="middle" font-family="Figtree" font-weight="700" font-size="13" fill="#645c50">${n ? CARD(n.b) : h != null ? CARD(h) : ''}</text>`;
+  const t = $('turn'); t.classList.toggle('ok', !!ok);
+  t.textContent = !n ? (h != null ? `Facing ${fBrgL(h)}` : 'Waiting for heading') : n.rel == null ? `Walk on ${fBrgL(n.b)}` : ok ? 'On bearing — straight ahead' : `Turn ${Math.round(Math.abs(n.rel))}° ${n.rel > 0 ? 'right' : 'left'}`;
+  $('cdLab').textContent = n ? n.label : 'Distance'; $('cDist').textContent = n ? fDist(n.d) : '—';
+  $('cBack').textContent = n ? fBrg(n.b + 180) : '—'; $('cFace').textContent = h != null ? fBrg(h) : '—';
+}
+
+/* ---------- sheets ---------- */
+const head = (t, sub) => `<div class="grab"></div><div class="row" style="align-items:flex-start"><div style="flex:1"><div class="h" style="font-size:27px;line-height:1.05">${esc(t)}</div><div class="mut" style="font-size:13px;margin-top:4px">${esc(sub)}</div></div><button class="x" data-act="close" aria-label="Close">✕</button></div>`;
+const seg = (key, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-act="set" data-k="${key}" data-v="${v}" class="${String(ST()[key]) === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+function openSheet(k) { sheet = k; editId = null; renderSheet(); $('sheet').hidden = false; $('scrim').hidden = false; }
+function closeSheet() { sheet = null; $('sheet').hidden = true; $('scrim').hidden = true; }
+function renderSheet() {
+  const el = $('sheet'); let h = '';
+  const st = ST();
+  if (sheet === 'plan') {
+    const tot = S.cps.reduce((a, c, i) => i ? a + dist(S.cps[i - 1], c) : 0, 0);
+    h = head('Checkpoints', S.cps.length ? `${S.cps.length} checkpoint${S.cps.length > 1 ? 's' : ''} · ${fDist(tot)} straight-line route` : 'Your plan is empty');
+    h += `<div style="display:flex;flex-direction:column;gap:2px">` + S.cps.map((c, i) => {
+      const isT = S.target && S.target.kind === 'cp' && S.target.id === c.id;
+      const meta = [pos ? `${fDist(dist(pos, c))} · ${fBrg(brg(pos, c))}` : '', c.alt != null ? fEle(c.alt) : ''].filter(Boolean).join(' · ') || fmtDD(c);
+      return `<button class="item ${isT ? 't' : ''}" data-act="cpEdit" data-id="${c.id}"><span class="badge ${isT ? 't' : c.reached ? 'done' : ''}">${i + 1}</span><span style="flex:1"><span class="h">${esc(c.name)}</span><small>${esc(meta)}</small></span><span class="tag ${isT ? 't' : c.reached ? 'd' : ''}">${isT ? 'Target' : c.reached ? 'Reached ' + fTime(c.reached) : 'To do'}</span></button>` +
+        (editId === c.id ? `<div class="ed"><button class="sec" data-act="cpGo" data-id="${c.id}">Go here</button><button class="sec" data-act="cpUp" data-id="${c.id}">↑</button><button class="sec" data-act="cpDown" data-id="${c.id}">↓</button><button class="sec" data-act="cpRen" data-id="${c.id}">Rename</button><button class="sec" data-act="cpReset" data-id="${c.id}">${c.reached ? 'Mark to do' : 'Mark reached'}</button><button class="sec" data-act="cpDel" data-id="${c.id}" style="color:#8c491a">Delete</button></div>` : '');
+    }).join('') + `</div>`;
+    h += `<button class="big" data-act="cpHere" ${pos ? '' : 'disabled'}>Save where I’m standing</button>`;
+    h += `<div class="card"><b>Add by coordinates</b><input class="inp" id="cpName" placeholder="Name (optional)" autocomplete="off"><input class="inp" id="cpCoord" placeholder="4.89012, 114.94210  or  4°53′24″N 114°56′32″E" autocomplete="off" inputmode="text"><button class="sec" data-act="cpAdd">Add checkpoint</button></div>`;
+    h += `<div class="g2"><label class="sec" style="display:grid;place-items:center">Import GPX<input type="file" id="gpxIn" accept=".gpx,application/gpx+xml,application/xml,text/xml" hidden></label><button class="sec" data-act="gpx">Export GPX</button></div>`;
+    if (S.cps.length) h += `<button class="sec" data-act="cpClear">Clear all checkpoints</button>`;
+    h += `<div class="note">Checkpoints are joined in order by straight lines. You reach one when you’re within ${fDist(+st.arrive)}, then the next becomes your target.</div>`;
+  } else if (sheet === 'back') {
+    h = head('Backtrack', 'Retrace the track your phone recorded');
+    if (S.track.length < 2) h += `<div class="card">No track yet. Tap <b>Start recording track</b> when you set off, and Waymark drops a breadcrumb every few metres.</div>`;
+    else {
+      const k = lastReachedIdx(), opts = [];
+      if (k >= 0) opts.push(['last', `To ${S.cps[k].name}`]);
+      opts.push(['start', 'To where you started']);
+      h += `<p class="note" style="font-size:14px;color:var(--n800);margin:0">Backtrack follows your breadcrumbs in reverse. It’s ground you’ve already walked, so it’s usually the safest way back.</p>`;
+      h += opts.map(([to, title]) => { const g = backGoal(to); let L = pos ? dist(pos, S.track[S.track.length - 1]) : 0; for (let i = S.track.length - 1; i > g; i--) L += dist(S.track[i], S.track[i - 1]); const cl = (S.track[g].alt != null && pos && pos.alt != null) ? S.track[g].alt - pos.alt : null; return `<button class="item card" data-act="back" data-v="${to}" style="flex-direction:row"><span class="badge sq">↩</span><span style="flex:1"><span class="h">${esc(title)}</span><small>${fDist(L)} along your track · ${fDelta(cl)} · ~${eta(L, cl)}</small></span></button>`; }).join('');
+      h += `<button class="sec" data-act="trackClear">Clear recorded track (${S.track.length} points)</button>`;
+    }
+  } else if (sheet === 'exits') {
+    h = head('Nearest exit', 'Roads, car parks and shelters you’ve saved, closest first');
+    h += exitsSorted().map(({ e, d }, i) => `<button class="item ${i === 0 && d != null ? 'card g' : 'card'}" data-act="exitGo" data-id="${e.id}" style="flex-direction:row"><span class="badge sq" style="${pos ? `transform:rotate(0)` : ''}">${pos ? `<svg width="22" height="22" viewBox="0 0 34 34"><g transform="rotate(${trueHead() != null ? REL(brg(pos, e) - trueHead()) : brg(pos, e)} 17 17)"><polygon points="17,4 23,22 17,18 11,22" fill="currentColor"/></g></svg>` : '⇥'}</span><span style="flex:1"><small style="text-transform:uppercase;letter-spacing:.08em;font-weight:700;color:var(--g700)">${esc(e.type)}</small><span class="h">${esc(e.name)}</span><small>${d != null ? `${fBrgL(brg(pos, e))} · ~${eta(d, e.alt != null && pos.alt != null ? e.alt - pos.alt : 0)}` : fmtDD(e)}</small></span><span class="h" style="font-size:18px;white-space:nowrap">${d != null ? fDist(d) : ''}</span></button>${editId === e.id ? '' : ''}`).join('');
+    if (!S.exits.length) h += `<div class="card">No exits saved yet. When you pass a road, car park, shelter or village, save it here so you can always find the nearest way out.</div>`;
+    h += `<div class="card"><b>Save where I’m standing as an exit</b><input class="inp" id="exName" placeholder="Name, e.g. Main road" autocomplete="off">${`<div class="seg" id="exType">${['Road', 'Car park', 'Shelter', 'Village'].map((t, i) => `<button data-act="exType" data-v="${t}" class="${i === 0 ? 'on' : ''}">${t}</button>`).join('')}</div>`}<button class="sec" data-act="exAdd" ${pos ? '' : 'disabled'}>Save exit</button></div>`;
+    if (S.exits.length) h += `<button class="sec" data-act="exClear">Delete all exits</button>`;
+    h += `<div class="note">Straight-line distances. Check the ground before following a bearing across open country.</div>`;
+  } else if (sheet === 'locate') {
+    h = head(pos ? 'You are here' : 'Locating…', pos ? `Fix at ${fTime(pos.t)} · ${S.track.length} breadcrumbs recorded` : 'Hold still with a clear view of the sky');
+    if (!pos) h += `<div class="card">Waiting for satellites. This works without phone signal, but can take a minute the first time or under trees.</div>`;
+    else {
+      const near = S.cps.map(c => ({ c, d:dist(pos, c) })).sort((a, b) => a.d - b.d)[0], ri = routeInfo();
+      h += `<div class="card g"><div class="kick" style="color:var(--g800)">Where you are</div><div class="h" style="font-size:21px;line-height:1.2">${near ? `${fDist(near.d)} ${CARD(brg(near.c, pos))} of ${esc(near.c.name)}` : 'No checkpoints saved yet'}</div>${ri ? `<div style="font-size:13px">${ri.d > 40 ? `${fDist(ri.d)} off your planned route, between ${esc(S.cps[ri.i].name)} and ${esc(S.cps[ri.i + 1].name)}.` : `On your planned route, between ${esc(S.cps[ri.i].name)} and ${esc(S.cps[ri.i + 1].name)}.`}</div>` : ''}</div>`;
+      h += [['Latitude, longitude', fmtDD(pos)], ['Degrees, minutes, seconds', fmtDMS(pos)], ['UTM', utm(pos.lat, pos.lon)]].map(([l, v]) => `<div class="kv"><span><small>${l}</small><b>${esc(v)}</b></span><button class="sec" style="height:36px" data-act="copy" data-v="${esc(v)}">Copy</button></div>`).join('');
+      const fh = trueHead();
+      h += `<div class="card g3" style="display:grid"><div><small class="mut">Elevation</small><div class="h" style="font-size:18px">${fEle(pos.alt)}</div></div><div><small class="mut">Accuracy</small><div class="h" style="font-size:18px">±${fDist(pos.acc)}</div></div><div><small class="mut">Facing</small><div class="h" style="font-size:18px">${fh != null ? fBrg(fh) + ' ' + CARD(fh) : '—'}</div></div></div>`;
+      if (ri) h += `<button class="big" data-act="rejoin">Guide me back to the route</button>`;
+      const msg = `My position: ${fmtDD(pos)} (${utm(pos.lat, pos.lon)}), elevation ${fEle(pos.alt)}, ±${fDist(pos.acc)} at ${fTime(pos.t)}. https://maps.google.com/?q=${pos.lat.toFixed(6)},${pos.lon.toFixed(6)}`;
+      h += `<div class="g2"><button class="sec" data-act="sheet" data-v="exits">Nearest exit</button><button class="sec" data-act="share" data-v="${esc(msg)}">Share position</button></div>`;
+      h += `<div class="card r"><div class="kick" style="color:var(--a800)">Emergency</div><div style="font-size:13px;line-height:1.45">${st.sos ? `Sends your position by text to ${esc(st.sos)}. A text can get through on one bar of signal when a call won’t.` : 'Add an emergency contact number in Settings, and this button texts them your position.'}</div>${st.sos ? `<a class="big" style="text-decoration:none" href="sms:${esc(st.sos.replace(/[^\d+]/g, ''))}?&body=${encodeURIComponent('SOS. ' + msg)}">Text my position to ${esc(st.sos)}</a>` : `<button class="big" data-act="sheet" data-v="settings">Set emergency contact</button>`}</div>`;
+    }
+  } else if (sheet === 'settings') {
+    h = head('Settings', 'Applies everywhere in the app');
+    const grp = (label, body, hint) => `<div style="display:flex;flex-direction:column;gap:8px"><b style="font-size:13px">${label}</b>${body}<div class="note">${hint}</div></div>`;
+    h += grp('Distance & elevation', seg('units', [['metric', 'Metric · km, m'], ['imperial', 'Imperial · mi, ft']]), imp() ? 'Miles, with feet under 0.2 mi.' : 'Kilometres, with metres under 1 km.');
+    h += grp('Bearings', seg('bfmt', [['deg', 'Degrees'], ['mils', 'Mils']]), st.bfmt === 'mils' ? 'NATO mils, 6400 to a circle.' : '360° with 16-point compass names.');
+    h += grp('Coordinates', seg('coord', [['dd', 'Decimal'], ['dms', 'D° M′ S″'], ['utm', 'UTM']]), 'Shown at the top of the map.');
+    h += grp('North reference', seg('north', [['true', 'True'], ['magnetic', 'Magnetic']]), 'Magnetic shows bearings for a hand compass, using the declination below.');
+    h += grp('Magnetic declination (° east, negative for west)', `<input class="inp" type="number" step="0.1" inputmode="decimal" data-num="decl" value="${esc(st.decl)}">`, 'Look up the value for your area. It also corrects the phone’s compass to true north.');
+    h += grp('Arrival radius', `<input class="inp" type="number" min="5" max="200" inputmode="numeric" data-num="arrive" value="${esc(st.arrive)}">`, 'Metres. A checkpoint counts as reached inside this distance.');
+    h += grp('Walking speed', `<input class="inp" type="number" min="1" max="10" step="0.5" inputmode="decimal" data-num="speed" value="${esc(st.speed)}">`, 'km/h on the flat. ETAs add a minute for every 10 m of climb.');
+    h += grp('Emergency contact', `<input class="inp" type="tel" data-txt="sos" value="${esc(st.sos)}" placeholder="+673 …">`, 'Used by the text button in I’m lost.');
+    h += `<button class="sec" data-act="intro">How Waymark works</button>`;
+  }
+  el.innerHTML = h;
+  const gi = $('gpxIn'); if (gi) gi.onchange = importGPX;
+}
+
+/* ---------- GPX ---------- */
+function exportGPX() {
+  const x = s => esc(s);
+  const g = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Waymark" xmlns="http://www.topografix.com/GPX/1/1">\n` +
+    S.cps.map(c => `<wpt lat="${c.lat}" lon="${c.lon}">${c.alt != null ? `<ele>${c.alt}</ele>` : ''}<name>${x(c.name)}</name><type>checkpoint</type></wpt>`).join('\n') + '\n' +
+    S.exits.map(e => `<wpt lat="${e.lat}" lon="${e.lon}"><name>${x(e.name)}</name><type>exit:${x(e.type)}</type></wpt>`).join('\n') + '\n' +
+    (S.cps.length ? `<rte><name>Waymark plan</name>${S.cps.map(c => `<rtept lat="${c.lat}" lon="${c.lon}"><name>${x(c.name)}</name></rtept>`).join('')}</rte>\n` : '') +
+    (S.track.length ? `<trk><name>Waymark track</name><trkseg>${S.track.map(p => `<trkpt lat="${p.lat}" lon="${p.lon}">${p.alt != null ? `<ele>${p.alt}</ele>` : ''}<time>${new Date(p.t).toISOString()}</time></trkpt>`).join('')}</trkseg></trk>\n` : '') + '</gpx>';
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([g], { type:'application/gpx+xml' }));
+  a.download = `waymark-${new Date().toISOString().slice(0, 10)}.gpx`; document.body.appendChild(a); a.click(); a.remove();
+  toast('GPX file saved');
+}
+function importGPX(ev) {
+  const f = ev.target.files[0]; if (!f) return;
+  f.text().then(t => {
+    const d = new DOMParser().parseFromString(t, 'application/xml'); let n = 0, ex = 0;
+    const nm = (el, i) => (el.querySelector('name') || {}).textContent || `Checkpoint ${S.cps.length + 1}`;
+    const ele = el => { const v = el.querySelector('ele'); return v ? Math.round(+v.textContent) : null; };
+    let pts = [...d.querySelectorAll('rtept')]; if (!pts.length) pts = [...d.querySelectorAll('wpt')];
+    pts.forEach(el => {
+      const ty = (el.querySelector('type') || {}).textContent || '', p = { lat:+el.getAttribute('lat'), lon:+el.getAttribute('lon') };
+      if (isNaN(p.lat) || isNaN(p.lon)) return;
+      if (ty.startsWith('exit:')) { S.exits.push({ id:uid(), name:nm(el), type:ty.slice(5) || 'Exit', ...p }); ex++; }
+      else { S.cps.push({ id:uid(), name:nm(el), ...p, alt:ele(el), reached:null }); n++; }
+    });
+    if (d.querySelectorAll('rtept').length) d.querySelectorAll('wpt').forEach(el => { const ty = (el.querySelector('type') || {}).textContent || ''; if (ty.startsWith('exit:')) { S.exits.push({ id:uid(), name:nm(el), type:ty.slice(5), lat:+el.getAttribute('lat'), lon:+el.getAttribute('lon') }); ex++; } });
+    if (!S.target && nextCp()) S.target = { kind:'cp', id:nextCp().id };
+    save(); renderSheet(); schedule(); toast(n || ex ? `Imported ${n} checkpoint${n === 1 ? '' : 's'}${ex ? ` and ${ex} exit${ex === 1 ? '' : 's'}` : ''}` : 'No points found in that file');
+  }).catch(() => toast('Could not read that file'));
+}
+
+/* ---------- wake lock ---------- */
+async function keepAwake(on) {
+  try { if (on && 'wakeLock' in navigator && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => wake = null); } if (!on && wake) { await wake.release(); wake = null; } } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.recording) keepAwake(true); });
+
+/* ---------- actions ---------- */
+let exType = 'Road';
+const A = {
+  start: async () => { S.seen = true; save(); $('intro').hidden = true; startGPS(); await enableCompass(); },
+  intro: () => { closeSheet(); $('intro').hidden = false; },
+  sheet: (el) => openSheet(el.dataset.v),
+  close: closeSheet,
+  compass: () => { $('compass').hidden = false; schedule(); },
+  closeCompass: () => { $('compass').hidden = true; },
+  perm: enableCompass,
+  zoom: el => { overview = false; mpp = Math.max(0.25, Math.min(200, mpp * +el.dataset.v)); schedule(); },
+  overview: () => { overview = !overview; schedule(); },
+  rec: () => {
+    S.recording = !S.recording;
+    if (S.recording && pos && pos.acc < 60) S.track.push({ lat:+pos.lat.toFixed(6), lon:+pos.lon.toFixed(6), alt:pos.alt != null ? Math.round(pos.alt) : null, t:pos.t });
+    if (S.recording && pos && !S.exits.length) S.exits.push({ id:uid(), name:'Start point', type:'Where you set off', lat:pos.lat, lon:pos.lon, alt:pos.alt });
+    keepAwake(S.recording); save(); schedule(); toast(S.recording ? 'Recording. Keep the screen on.' : 'Recording paused');
+  },
+  cpHere: () => { if (!pos) return; const c = { id:uid(), name:`Checkpoint ${S.cps.length + 1}`, lat:pos.lat, lon:pos.lon, alt:pos.alt != null ? Math.round(pos.alt) : null, reached:Date.now() }; S.cps.push(c); save(); toast(`${c.name} saved here`); renderSheet(); schedule(); },
+  cpAdd: () => {
+    const p = parseCoord($('cpCoord').value); if (!p) { toast('Couldn’t read those coordinates'); return; }
+    const c = { id:uid(), name:$('cpName').value.trim() || `Checkpoint ${S.cps.length + 1}`, ...p, alt:null, reached:null }; S.cps.push(c);
+    if (!S.target || S.target.kind !== 'cp') S.target = { kind:'cp', id:nextCp().id };
+    save(); renderSheet(); schedule(); toast(`${c.name} added`);
+  },
+  cpEdit: el => { editId = editId === el.dataset.id ? null : el.dataset.id; renderSheet(); },
+  cpGo: el => setTarget({ kind:'cp', id:el.dataset.id }, `Target set to ${cpById(el.dataset.id).name}`),
+  cpUp: el => { const i = S.cps.findIndex(c => c.id === el.dataset.id); if (i > 0) [S.cps[i - 1], S.cps[i]] = [S.cps[i], S.cps[i - 1]]; save(); renderSheet(); schedule(); },
+  cpDown: el => { const i = S.cps.findIndex(c => c.id === el.dataset.id); if (i < S.cps.length - 1) [S.cps[i + 1], S.cps[i]] = [S.cps[i], S.cps[i + 1]]; save(); renderSheet(); schedule(); },
+  cpRen: el => { const c = cpById(el.dataset.id); const row = el.parentElement; row.innerHTML = `<input class="inp" id="renIn" value="${esc(c.name)}" style="flex:1"><button class="sec" data-act="cpRenOk" data-id="${c.id}">Save</button>`; $('renIn').focus(); },
+  cpRenOk: el => { const c = cpById(el.dataset.id); c.name = $('renIn').value.trim() || c.name; save(); renderSheet(); schedule(); },
+  cpReset: el => { const c = cpById(el.dataset.id); c.reached = c.reached ? null : Date.now(); if (!c.reached && (!S.target || S.target.kind !== 'cp')) S.target = { kind:'cp', id:nextCp().id }; save(); renderSheet(); schedule(); },
+  cpDel: el => { const c = cpById(el.dataset.id); if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to delete'; return; } S.cps = S.cps.filter(x => x !== c); if (S.target && S.target.id === c.id) S.target = nextCp() ? { kind:'cp', id:nextCp().id } : null; save(); renderSheet(); schedule(); },
+  cpClear: el => { if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to clear all checkpoints'; return; } S.cps = []; if (S.target && S.target.kind === 'cp') S.target = null; save(); renderSheet(); schedule(); },
+  gpx: exportGPX,
+  back: el => { const to = el.dataset.v, g = backGoal(to); if (S.track.length - 1 <= g) { toast('You’re already there'); return; } let ni = S.track.length - 1; if (pos) { let bd = Infinity; S.track.forEach((c, i) => { if (i < g) return; const d = dist(pos, c); if (d < bd) { bd = d; ni = i; } }); } setTarget({ kind:'back', to, idx:ni }, 'Backtrack on. Follow the dotted trail. Recording pauses until you’re back.'); checkArrival(); schedule(); },
+  trackClear: el => { if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to clear the track'; return; } S.track = []; if (S.target && S.target.kind === 'back') S.target = null; save(); renderSheet(); schedule(); },
+  exitGo: el => { const e = S.exits.find(x => x.id === el.dataset.id); setTarget({ kind:'exit', id:e.id }, `Heading for ${e.name}`); },
+  exType: el => { exType = el.dataset.v; el.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); },
+  exAdd: () => { if (!pos) return; const e = { id:uid(), name:$('exName').value.trim() || exType, type:exType, lat:pos.lat, lon:pos.lon, alt:pos.alt != null ? Math.round(pos.alt) : null }; S.exits.push(e); save(); renderSheet(); schedule(); toast(`${e.name} saved as an exit`); },
+  exClear: el => { if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to delete all exits'; return; } S.exits = []; if (S.target && S.target.kind === 'exit') S.target = null; save(); renderSheet(); schedule(); },
+  rejoin: () => { const ri = routeInfo(); if (!ri) return; setTarget({ kind:'point', lat:ri.lat, lon:ri.lon, name:'Nearest point on route', kick:'Returning to route', cue:'Closest point on the line between your checkpoints. Once you’re there, pick your next checkpoint.' }, 'Guiding you to the nearest point on the route'); },
+  copy: async el => { try { await navigator.clipboard.writeText(el.dataset.v); toast('Copied'); } catch (e) { toast('Copy not allowed here'); } },
+  share: async el => { try { if (navigator.share) await navigator.share({ text:el.dataset.v }); else { await navigator.clipboard.writeText(el.dataset.v); toast('Position copied'); } } catch (e) {} },
+  set: el => { S.settings[el.dataset.k] = el.dataset.v; save(); renderSheet(); schedule(); }
+};
+document.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (!el || el.tagName === 'LABEL') return; const f = A[el.dataset.act]; if (f) { e.preventDefault(); f(el); } });
+document.addEventListener('change', e => {
+  const el = e.target;
+  if (el.dataset.num) { const v = parseFloat(el.value); if (!isNaN(v)) { S.settings[el.dataset.num] = v; save(); schedule(); } }
+  if (el.dataset.txt) { S.settings[el.dataset.txt] = el.value.trim(); save(); }
+});
+addEventListener('resize', schedule); addEventListener('online', schedule); addEventListener('offline', schedule);
+
+/* ---------- boot ---------- */
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if (S.seen) { startGPS(); if (!(typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission)) enableCompass(); if (S.recording) keepAwake(true); }
+else $('intro').hidden = false;
+render();
+}
+</script>
+</body>
+</html>
