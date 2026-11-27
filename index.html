@@ -30,6 +30,10 @@ input,select{font:inherit;font-size:16px;color:var(--text)}
 .kick{font-size:11px;letter-spacing:.1em;text-transform:uppercase;font-weight:700;color:var(--a700)}
 .mut{color:var(--n700)}
 #map{position:fixed;inset:0;display:block;touch-action:none}
+#tiles{position:fixed;inset:0;overflow:hidden;background:#f5ead8;pointer-events:none}
+#tiles img{position:absolute;max-width:none;user-select:none;-webkit-user-drag:none;filter:saturate(.82) sepia(.06)}
+#attr{position:fixed;right:8px;z-index:11;font-size:10px;line-height:1.3;color:#474238;background:rgba(249,244,237,.8);padding:2px 6px;border-radius:6px;pointer-events:none}
+#recenter{background:var(--a600,#c67139);color:#fff}
 .top{position:fixed;left:12px;right:12px;top:calc(var(--st) + 10px);display:flex;gap:8px;z-index:10}
 .pill{background:var(--bg);box-shadow:var(--sh-md);border-radius:999px}
 #coordBtn{flex:1;height:52px;display:flex;align-items:center;gap:10px;padding:0 16px 0 9px;text-align:left}
@@ -115,7 +119,9 @@ input,select{font:inherit;font-size:16px;color:var(--text)}
 </style>
 </head>
 <body>
+<div id="tiles"></div>
 <svg id="map" aria-label="Map of your track and checkpoints"></svg>
+<div id="attr" hidden></div>
 
 <div class="top">
   <button id="coordBtn" class="pill" data-act="sheet" data-v="locate">
@@ -128,6 +134,7 @@ input,select{font:inherit;font-size:16px;color:var(--text)}
   <button class="pill" data-act="compass" aria-label="Compass"><svg id="miniC" width="30" height="30" viewBox="0 0 30 30"><polygon points="15,3 19,15 11,15" fill="#c67139"/><polygon points="15,27 19,15 11,15" fill="#a19786"/></svg></button>
   <button class="pill" data-act="zoom" data-v="0.5" aria-label="Zoom in">+</button>
   <button class="pill" data-act="zoom" data-v="2" aria-label="Zoom out">−</button>
+  <button class="pill" id="recenter" data-act="recenter" aria-label="Back to my position" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M2 12h3M19 12h3M12 2v3M12 19v3"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/></svg></button>
   <button class="pill" id="ovBtn" data-act="overview" aria-label="Show everything"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14.1 5.5 9.9 3.4a2 2 0 0 0-1.8 0L3.6 5.7a1 1 0 0 0-.6.9v12.8a1 1 0 0 0 1.5.9l3.6-1.8a2 2 0 0 1 1.8 0l4.2 2.1a2 2 0 0 0 1.8 0l4.6-2.3a1 1 0 0 0 .5-.9V4.6a1 1 0 0 0-1.4-.9l-3.7 1.8a2 2 0 0 1-1.8 0ZM15 5.8v15M9 3.2v15"/></svg></button>
 </div>
 <div id="chips">
@@ -204,13 +211,13 @@ const uid = () => Math.random().toString(36).slice(2, 9);
 
 /* ---------- saved state ---------- */
 const KEY = 'waymark.v1';
-const DEF = { settings:{ units:'metric', bfmt:'deg', coord:'dd', north:'true', decl:0, arrive:20, speed:4, sos:'' }, cps:[], exits:[], track:[], recording:false, target:null, seen:false };
+const DEF = { settings:{ units:'metric', bfmt:'deg', coord:'dd', north:'true', decl:0, arrive:20, speed:4, sos:'', base:'topo' }, cps:[], exits:[], track:[], recording:false, target:null, seen:false };
 let S;
 try { S = Object.assign(structuredClone(DEF), JSON.parse(localStorage.getItem(KEY) || '{}')); S.settings = Object.assign({}, DEF.settings, S.settings); } catch (e) { S = structuredClone(DEF); }
 let saveT; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }, 300); };
 
 /* ---------- live state ---------- */
-let pos = null, magHead = null, headSrc = null, sheet = null, editId = null, mpp = 2, overview = false, wake = null, toastT;
+let pos = null, magHead = null, headSrc = null, sheet = null, editId = null, mpp = 2, overview = false, wake = null, toastT, free = null, lastView = null;
 const toast = m => { $('toastTxt').textContent = m; $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, 2600); };
 
 /* ---------- formatting ---------- */
@@ -422,8 +429,9 @@ function drawMap(n) {
   const svg = $('map'), W = innerWidth, H = innerHeight;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   const panelH = $('panel').offsetHeight, cx = W / 2, cy = Math.max(170, (H - panelH) * 0.55 + 20);
-  let o = pos || S.track[S.track.length - 1] || S.cps[0];
-  if (!o) { svg.innerHTML = `<rect width="${W}" height="${H}" fill="#f5ead8"/><text x="${cx}" y="${cy}" text-anchor="middle" font-family="Figtree" font-size="15" fill="#645c50">Waiting for your first GPS fix…</text>`; return; }
+  let o = free || pos || S.track[S.track.length - 1] || S.cps[0];
+  $('recenter').hidden = !free;
+  if (!o) { drawTiles(null); svg.innerHTML = `<text x="${cx}" y="${cy}" text-anchor="middle" font-family="Figtree" font-size="15" fill="#645c50">Waiting for your first GPS fix…</text>`; return; }
   let scale = mpp;
   const pts = [...S.track, ...S.cps, ...S.exits, ...(pos ? [pos] : [])];
   if (overview && pts.length > 1) {
@@ -433,15 +441,21 @@ function drawMap(n) {
     scale = Math.max((x1 - x0) / (W - 80), (y1 - y0) / Math.max(120, cy * 2 - 260), 0.5);
   }
   const P = p => { const q = xy(p, o); return [cx + q.x / scale, cy - q.y / scale]; };
+  lastView = { o, scale, cx, cy };
   const line = arr => arr.map((p, i) => (i ? 'L' : 'M') + P(p).map(v => v.toFixed(1)).join(' ')).join(' ');
-  let s = `<rect width="${W}" height="${H}" fill="#f5ead8"/>`;
-  // grid at a round step
-  const steps = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000];
-  const step = steps.find(v => v / scale > 70) || 50000, gx = Math.round(xy(o, { lat:0, lon:0 }).x) % step, gy = Math.round(xy(o, { lat:0, lon:0 }).y) % step;
-  let g = '';
-  for (let x = cx - gx / scale - Math.ceil(cx / (step / scale)) * step / scale; x < W; x += step / scale) g += `M${x.toFixed(1)} 0V${H}`;
-  for (let y = cy + gy / scale - Math.ceil(cy / (step / scale)) * step / scale; y < H; y += step / scale) g += `M0 ${y.toFixed(1)}H${W}`;
-  s += `<path d="${g}" stroke="#dcd3c4" stroke-width="1"/>`;
+  const tilesOn = drawTiles({ o, scale, cx, cy, W, H, P });
+  $('attr').style.bottom = `${panelH + 4}px`;
+  let s = '';
+  const steps = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000];
+  const step = steps.find(v => v / scale > 70) || 500000;
+  if (!tilesOn) {
+    // plain grid at a round step
+    const gx = Math.round(xy(o, { lat:0, lon:0 }).x) % step, gy = Math.round(xy(o, { lat:0, lon:0 }).y) % step;
+    let g = '';
+    for (let x = cx - gx / scale - Math.ceil(cx / (step / scale)) * step / scale; x < W; x += step / scale) g += `M${x.toFixed(1)} 0V${H}`;
+    for (let y = cy + gy / scale - Math.ceil(cy / (step / scale)) * step / scale; y < H; y += step / scale) g += `M0 ${y.toFixed(1)}H${W}`;
+    s += `<path d="${g}" stroke="#dcd3c4" stroke-width="1"/>`;
+  }
   // planned route
   if (S.cps.length > 1) {
     s += `<path d="${line(S.cps)}" fill="none" stroke="#f9f4ed" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -469,10 +483,89 @@ function drawMap(n) {
   }
   // scale bar + north
   const sbY = cy + 0; const bar = step / scale;
-  s += `<g font-family="Figtree" font-size="11" font-weight="700" fill="#474238"><path d="M14 ${H - panelH - 18}h${bar.toFixed(1)}" stroke="#474238" stroke-width="3"/><text x="14" y="${H - panelH - 26}">${fDist(step)}</text><text x="${W - 22}" y="${H - panelH - 16}" text-anchor="middle">N↑</text></g>`;
+  s += `<g font-family="Figtree" font-size="11" font-weight="700" fill="#474238" stroke="#f9f4ed" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round"><path d="M14 ${H - panelH - 18}h${bar.toFixed(1)}" stroke="#474238" stroke-width="3"/><text x="14" y="${H - panelH - 26}">${fDist(step)}</text><text x="${W - 22}" y="${H - panelH - (tilesOn ? 30 : 16)}" text-anchor="middle">N↑</text></g>`;
   s = s.replace(/class="lb"/g, 'font-family="Figtree" font-weight="700" font-size="11" fill="#2e2b25" stroke="#f5ead8" stroke-width="4" paint-order="stroke" stroke-linejoin="round"');
   svg.innerHTML = s;
 }
+
+/* ---------- background map tiles (OpenStreetMap / OpenTopoMap) ---------- */
+const BASES = {
+  topo: { url: (z, x, y) => `https://${'abc'[(x + y) % 3]}.tile.opentopomap.org/${z}/${x}/${y}.png`, max: 17, attr: 'Map © OpenStreetMap contributors, SRTM · style © OpenTopoMap (CC-BY-SA)' },
+  street: { url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`, max: 19, attr: '© OpenStreetMap contributors' }
+};
+const tileEls = new Map();
+const lon2t = (lon, n) => (lon + 180) / 360 * n;
+const lat2t = (lat, n) => { const r = rad(Math.max(-85.05, Math.min(85.05, lat))); return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n; };
+const t2lon = (x, n) => x / n * 360 - 180;
+const t2lat = (y, n) => deg(Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))));
+function drawTiles(v) {
+  const box = $('tiles'), base = v && BASES[ST().base];
+  if (!base) { tileEls.forEach(el => el.remove()); tileEls.clear(); $('attr').hidden = true; return false; }
+  const { o, scale, cx, cy, W, H, P } = v;
+  const toLL = (sx, sy) => ({ lat: o.lat + deg((cy - sy) * scale / R), lon: o.lon + deg((sx - cx) * scale / (R * Math.cos(rad(o.lat)))) });
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  let z = Math.round(Math.log2(40075016.686 * Math.cos(rad(o.lat)) / (256 * scale)) + (dpr > 1 ? 0.4 : 0));
+  z = Math.max(2, Math.min(base.max, z));
+  const tl = toLL(0, 0), br = toLL(W, H);
+  let n, x0, x1, y0, y1;
+  for (;;) {
+    n = 2 ** z;
+    x0 = Math.floor(lon2t(tl.lon, n)); x1 = Math.floor(lon2t(br.lon, n));
+    y0 = Math.max(0, Math.floor(lat2t(tl.lat, n))); y1 = Math.min(n - 1, Math.floor(lat2t(br.lat, n)));
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 140 || z <= 2) break;
+    z--;
+  }
+  const want = new Set();
+  for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
+    const wx = ((tx % n) + n) % n, key = `${ST().base}/${z}/${wx}/${ty}/${tx}`;
+    want.add(key);
+    let el = tileEls.get(key);
+    if (!el) {
+      el = new Image(); el.alt = ''; el.decoding = 'async'; el.draggable = false;
+      el.onerror = () => { el.style.visibility = 'hidden'; setTimeout(() => { if (tileEls.get(key) === el) { el.remove(); tileEls.delete(key); } }, 15000); };
+      el.src = base.url(z, wx, ty);
+      tileEls.set(key, el); box.appendChild(el);
+    }
+    const a = P({ lat: t2lat(ty, n), lon: t2lon(tx, n) }), b = P({ lat: t2lat(ty + 1, n), lon: t2lon(tx + 1, n) });
+    el.style.left = `${a[0].toFixed(1)}px`; el.style.top = `${a[1].toFixed(1)}px`;
+    el.style.width = `${(b[0] - a[0] + 0.6).toFixed(1)}px`; el.style.height = `${(b[1] - a[1] + 0.6).toFixed(1)}px`;
+  }
+  tileEls.forEach((el, key) => { if (!want.has(key)) { el.remove(); tileEls.delete(key); } });
+  $('attr').textContent = base.attr; $('attr').hidden = false;
+  return true;
+}
+
+/* ---------- drag to pan, pinch / wheel to zoom ---------- */
+(() => {
+  const svg = $('map'), pts = new Map();
+  let pinch0 = null;
+  const unlock = () => {
+    // switching out of overview keeps the current view where it is
+    if (!lastView) return false;
+    if (overview) { overview = false; mpp = lastView.scale; free = { lat: lastView.o.lat, lon: lastView.o.lon }; }
+    if (!free) free = { lat: lastView.o.lat, lon: lastView.o.lon };
+    return true;
+  };
+  const span = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  svg.addEventListener('pointerdown', e => { svg.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pts.size === 2) pinch0 = { d: span(), mpp }; });
+  svg.addEventListener('pointermove', e => {
+    const p = pts.get(e.pointerId); if (!p) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    if (pts.size === 1) {
+      if (Math.abs(dx) + Math.abs(dy) < 1 || !unlock()) return;
+      const sc = lastView.scale;
+      free = { lat: free.lat + deg(dy * sc / R), lon: free.lon - deg(dx * sc / (R * Math.cos(rad(free.lat)))) };
+      p.x = e.clientX; p.y = e.clientY; schedule();
+    } else if (pts.size === 2 && pinch0) {
+      p.x = e.clientX; p.y = e.clientY;
+      if (overview) { unlock(); pinch0.mpp = mpp; }
+      mpp = Math.max(0.25, Math.min(2000, pinch0.mpp * pinch0.d / Math.max(10, span()))); schedule();
+    }
+  });
+  const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch0 = null; };
+  svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+  svg.addEventListener('wheel', e => { e.preventDefault(); if (overview && lastView) { overview = false; mpp = lastView.scale; } mpp = Math.max(0.25, Math.min(2000, mpp * (e.deltaY > 0 ? 1.25 : 0.8))); schedule(); }, { passive: false });
+})();
 
 function drawCompass(n) {
   const h = trueHead(), svg = $('cDial');
@@ -551,6 +644,7 @@ function renderSheet() {
   } else if (sheet === 'settings') {
     h = head('Settings', 'Applies everywhere in the app');
     const grp = (label, body, hint) => `<div style="display:flex;flex-direction:column;gap:8px"><b style="font-size:13px">${label}</b>${body}<div class="note">${hint}</div></div>`;
+    h += grp('Map style', seg('base', [['topo', 'Trails'], ['street', 'Streets'], ['none', 'Plain']]), st.base === 'topo' ? 'Topographic map with hiking paths and contour lines.' : st.base === 'street' ? 'Street map with roads and place names.' : 'No background map. Uses no data.');
     h += grp('Distance & elevation', seg('units', [['metric', 'Metric · km, m'], ['imperial', 'Imperial · mi, ft']]), imp() ? 'Miles, with feet under 0.2 mi.' : 'Kilometres, with metres under 1 km.');
     h += grp('Bearings', seg('bfmt', [['deg', 'Degrees'], ['mils', 'Mils']]), st.bfmt === 'mils' ? 'NATO mils, 6400 to a circle.' : '360° with 16-point compass names.');
     h += grp('Coordinates', seg('coord', [['dd', 'Decimal'], ['dms', 'D° M′ S″'], ['utm', 'UTM']]), 'Shown at the top of the map.');
@@ -612,8 +706,9 @@ const A = {
   compass: () => { $('compass').hidden = false; schedule(); },
   closeCompass: () => { $('compass').hidden = true; },
   perm: enableCompass,
-  zoom: el => { overview = false; mpp = Math.max(0.25, Math.min(200, mpp * +el.dataset.v)); schedule(); },
-  overview: () => { overview = !overview; schedule(); },
+  zoom: el => { if (overview && lastView) mpp = lastView.scale; overview = false; mpp = Math.max(0.25, Math.min(2000, mpp * +el.dataset.v)); schedule(); },
+  overview: () => { overview = !overview; free = null; schedule(); },
+  recenter: () => { free = null; overview = false; schedule(); },
   rec: () => {
     S.recording = !S.recording;
     if (S.recording && pos && pos.acc < 60) S.track.push({ lat:+pos.lat.toFixed(6), lon:+pos.lon.toFixed(6), alt:pos.alt != null ? Math.round(pos.alt) : null, t:pos.t });
