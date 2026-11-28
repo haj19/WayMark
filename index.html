@@ -11,14 +11,14 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caprasimo&family=Figtree:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Figtree:wght@400;600;700&display=swap">
 <style>
 :root{
   --bg:#f5ead8;--surface:#ebddc5;--text:#201e1d;--accent:#c67139;--divider:rgba(32,30,29,.16);
   --n100:#f9f4ed;--n200:#eee7db;--n300:#dcd3c4;--n400:#c0b6a5;--n500:#a19786;--n600:#82796a;--n700:#645c50;--n800:#474238;--n900:#2e2b25;
   --a100:#fff2eb;--a200:#ffe1d0;--a300:#ffc6a5;--a600:#b2622d;--a700:#8c491a;--a800:#643312;--a900:#402310;
   --g100:#f0fae1;--g200:#e1eecc;--g300:#ccdbb2;--g600:#728157;--g700:#56633f;--g800:#3d472b;--g900:#272e1b;
-  --fh:"Caprasimo",Georgia,serif;--fb:"Figtree",system-ui,sans-serif;
+  --fh:"Outfit",system-ui,sans-serif;--fb:"Figtree",system-ui,sans-serif;
   --sh-sm:0 1px 2px rgba(46,43,37,.14);--sh-md:0 3px 10px rgba(46,43,37,.16);--sh-lg:0 12px 32px rgba(46,43,37,.22);
   --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);
 }
@@ -26,7 +26,7 @@
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:15px/1.5 var(--fb)}
 button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
 input,select{font:inherit;font-size:16px;color:var(--text)}
-.h{font-family:var(--fh);font-weight:400}
+.h{font-family:var(--fh);font-weight:700;letter-spacing:-.01em}
 .kick{font-size:11px;letter-spacing:.1em;text-transform:uppercase;font-weight:700;color:var(--a700)}
 .mut{color:var(--n700)}
 #map{position:fixed;inset:0;display:block;touch-action:none}
@@ -60,14 +60,14 @@ input,select{font:inherit;font-size:16px;color:var(--text)}
 #dial.ok{background:var(--g200)}
 .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .stats small{display:block;font-size:11px;color:var(--n700)}
-.stats b{display:block;font-family:var(--fh);font-weight:400;font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stats b{display:block;font-family:var(--fh);font-weight:700;font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #cue{padding:10px 14px;border-radius:18px;background:var(--surface);font-size:13px;line-height:1.45;color:var(--n800)}
 #cue.warn{background:var(--a100);color:var(--a800)}
 .scroll{display:flex;gap:8px;overflow-x:auto;margin:0 -18px;padding:0 18px;scrollbar-width:none}
 .scroll::-webkit-scrollbar{display:none}
 .ch{flex:none;height:40px;padding:0 15px;border-radius:999px;border:1.5px solid var(--divider);font-size:13px;font-weight:700;display:flex;align-items:center;gap:6px}
 .ch.hot{border:0;background:var(--a100);color:var(--a800)}
-.big{height:52px;border-radius:999px;background:var(--accent);color:var(--bg);font-family:var(--fh);font-size:16px;display:flex;align-items:center;justify-content:center;gap:9px;width:100%}
+.big{height:52px;border-radius:999px;background:var(--accent);color:var(--bg);font-family:var(--fh);font-weight:700;font-size:17px;display:flex;align-items:center;justify-content:center;gap:9px;width:100%}
 .big:active{background:var(--a700)}
 .big.dark{background:var(--n900)}
 .big.green{background:var(--g800)}
@@ -132,12 +132,12 @@ input,select{font:inherit;font-size:16px;color:var(--text)}
 .note{font-size:12px;color:var(--n700);line-height:1.45}
 #compass{position:fixed;inset:0;z-index:22;background:var(--bg);padding:calc(var(--st) + 18px) 20px calc(var(--sb) + 24px);display:flex;flex-direction:column;gap:16px;overflow-y:auto}
 #cDial{width:min(86vw,360px);aspect-ratio:1;align-self:center;display:block}
-#turn{align-self:center;padding:10px 18px;border-radius:999px;background:var(--a100);color:var(--a800);font-family:var(--fh);font-size:18px;text-align:center}
+#turn{align-self:center;padding:10px 18px;border-radius:999px;background:var(--a100);color:var(--a800);font-family:var(--fh);font-weight:700;font-size:18px;text-align:center}
 #turn.ok{background:var(--g200);color:var(--g900)}
 #toast{position:fixed;left:20px;right:20px;top:calc(var(--st) + 14px);z-index:40;display:flex;justify-content:center;pointer-events:none}
 #toast div{padding:12px 18px;border-radius:999px;background:var(--n900);color:var(--n100);font-size:13px;font-weight:600;box-shadow:var(--sh-lg);text-align:center}
 #intro{position:fixed;inset:0;z-index:30;background:var(--bg);display:flex;flex-direction:column;justify-content:center;gap:16px;padding:32px 26px calc(var(--sb) + 32px);max-width:520px;margin:0 auto}
-#intro h1{font-family:var(--fh);font-weight:400;font-size:46px;margin:0;line-height:1}
+#intro h1{font-family:var(--fh);font-weight:800;letter-spacing:-.02em;font-size:46px;margin:0;line-height:1}
 #intro p{margin:0;color:var(--n800)}
 [hidden]{display:none!important}
 @keyframes pulse{0%{r:14;opacity:.6}100%{r:40;opacity:0}}
@@ -727,9 +727,9 @@ function drawCompass(n) {
   const rot = h == null ? 0 : -h, ok = n && n.rel != null && Math.abs(n.rel) < 8, col = ok ? '#56633f' : '#c67139';
   svg.innerHTML = `<polygon points="165,2 175,20 155,20" fill="#2e2b25"/><circle cx="165" cy="165" r="140" fill="#ebddc5"/>
   <g transform="rotate(${rot} 165 165)"><path d="${ticks}" stroke="#a19786" stroke-width="1.5" stroke-linecap="round"/><path d="${maj}" stroke="#2e2b25" stroke-width="3" stroke-linecap="round"/>
-  <g font-family="Caprasimo" font-size="22" text-anchor="middle"><text x="165" y="72" fill="#8c491a">N</text><text x="268" y="173" fill="#2e2b25">E</text><text x="165" y="276" fill="#2e2b25">S</text><text x="62" y="173" fill="#2e2b25">W</text></g>
+  <g font-family="Outfit" font-weight="700" font-size="22" text-anchor="middle"><text x="165" y="72" fill="#8c491a">N</text><text x="268" y="173" fill="#2e2b25">E</text><text x="165" y="276" fill="#2e2b25">S</text><text x="62" y="173" fill="#2e2b25">W</text></g>
   ${n ? `<g transform="rotate(${n.b} 165 165)"><line x1="165" y1="165" x2="165" y2="44" stroke="${col}" stroke-width="4" stroke-linecap="round"/><polygon points="165,30 179,60 165,52 151,60" fill="${col}"/><circle cx="165" cy="282" r="7" fill="#728157"/></g>` : ''}</g>
-  <circle cx="165" cy="165" r="70" fill="#f5ead8"/><text x="165" y="172" text-anchor="middle" font-family="Caprasimo" font-size="34" fill="#201e1d">${n ? fBrg(n.b) : h != null ? fBrg(h) : '—'}</text>
+  <circle cx="165" cy="165" r="70" fill="#f5ead8"/><text x="165" y="172" text-anchor="middle" font-family="Outfit" font-weight="700" font-size="34" fill="#201e1d">${n ? fBrg(n.b) : h != null ? fBrg(h) : '—'}</text>
   <text x="165" y="198" text-anchor="middle" font-family="Figtree" font-weight="700" font-size="13" fill="#645c50">${n ? CARD(n.b) : h != null ? CARD(h) : ''}</text>`;
   const t = $('turn'); t.classList.toggle('ok', !!ok);
   t.textContent = !n ? (h != null ? `Facing ${fBrgL(h)}` : 'Waiting for heading') : n.rel == null ? `Walk on ${fBrgL(n.b)}` : ok ? 'On bearing — straight ahead' : `Turn ${Math.round(Math.abs(n.rel))}° ${n.rel > 0 ? 'right' : 'left'}`;

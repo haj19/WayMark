@@ -1,6 +1,6 @@
 // Waymark offline cache: the app shell is cached on install, fonts on first use,
 // and every map tile you look at is kept so those areas still show offline.
-const CACHE = 'waymark-v2', TILES = 'waymark-tiles', TILE_MAX = 3000;
+const CACHE = 'waymark-v3', TILES = 'waymark-tiles', TILE_MAX = 3000;
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 const TILE_HOSTS = /(^|\.)tile\.opentopomap\.org$|^tile\.openstreetmap\.org$/;
 
