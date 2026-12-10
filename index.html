@@ -98,6 +98,13 @@ input,select{font:inherit;font-size:16px;color:var(--text)}
 .ta{width:100%;min-height:92px;border-radius:20px;border:1.5px solid var(--divider);background:var(--n100);padding:12px 16px;font:inherit;font-size:16px;color:var(--text);resize:vertical}
 .ta:focus{outline:2px solid var(--accent);outline-offset:0}
 .ph{width:100%;max-height:46vh;object-fit:cover;border-radius:22px;display:block;background:var(--surface)}
+.stopg{height:30px;padding:0 12px;border-radius:999px;background:var(--n200);font-size:12px;font-weight:700;color:var(--n800);flex:none;align-self:flex-start}
+.sechd{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:4px}
+.sechd b{font-family:var(--fh);font-weight:400;font-size:19px}
+.badge.pl{border-radius:50% 50% 50% 4px;transform:rotate(-45deg);background:var(--g700);border-color:transparent;color:var(--bg)}
+.badge.pl span{transform:rotate(45deg)}
+.badge.pl.t{background:var(--accent)}
+#cue.go{cursor:pointer;background:var(--g200);color:var(--g900)}
 .thumb{width:44px;height:44px;flex:none;border-radius:12px;object-fit:cover;background:var(--surface)}
 .addph{height:120px;border-radius:22px;border:2px dashed var(--divider);display:grid;place-items:center;font-weight:700;color:var(--n700);text-align:center}
 #tPhoto{width:60px;height:60px;flex:none;border-radius:16px;object-fit:cover;box-shadow:var(--sh-sm)}
@@ -175,8 +182,9 @@ input,select{font:inherit;font-size:16px;color:var(--text)}
   <div class="row">
     <div style="flex:1">
       <div class="kick" id="tKick">No target</div>
-      <div class="h" id="tName">Add a checkpoint</div>
+      <div class="h" id="tName">Pick a place to go</div>
     </div>
+    <button class="stopg" id="stopBtn" data-act="stopNav" hidden>✕ Stop</button>
     <img id="tPhoto" alt="Checkpoint photo" data-act="cpNote" hidden>
     <button id="dial" data-act="compass" aria-label="Open compass"><svg width="60" height="60" viewBox="0 0 62 62"><circle cx="31" cy="31" r="27" fill="none" stroke="#dcd3c4" stroke-width="2"/><g id="dialArrow" style="transform-origin:31px 31px"><polygon id="dialPoly" points="31,9 39,33 31,28 23,33" fill="#c67139"/></g></svg></button>
   </div>
@@ -244,10 +252,17 @@ const uid = () => Math.random().toString(36).slice(2, 9);
 
 /* ---------- saved state ---------- */
 const KEY = 'waymark.v1';
-const DEF = { settings:{ units:'metric', bfmt:'deg', coord:'dd', north:'true', decl:0, arrive:20, speed:4, sos:'', base:'topo', orient:'ground', route:'foot', fold:'0' }, cps:[], exits:[], track:[], recording:false, target:null, seen:false, routes:[], routeId:null, history:[], tripOpen:false, legs:{} };
+const DEF = { settings:{ units:'metric', bfmt:'deg', coord:'dd', north:'true', decl:0, arrive:20, speed:4, sos:'', base:'topo', orient:'ground', route:'foot', fold:'0' }, cps:[], exits:[], track:[], recording:false, target:null, seen:false, routes:[], routeId:null, history:[], tripOpen:false, legs:{}, places:[], hint:null, v:1 };
 let S;
 try { S = Object.assign(structuredClone(DEF), JSON.parse(localStorage.getItem(KEY) || '{}')); S.settings = Object.assign({}, DEF.settings, S.settings); } catch (e) { S = structuredClone(DEF); }
 if (!S.tripOpen && (S.recording || S.track.length)) S.tripOpen = true;
+if (!Array.isArray(S.places)) S.places = [];
+if ((S.v || 1) < 2) {
+  // v2: loose checkpoints that aren't part of a saved route become stand-alone places (Home, JIS, Hotel…)
+  if (!S.routeId && S.cps.length) { S.cps.forEach(c => S.places.push({ id:c.id, name:c.name, lat:c.lat, lon:c.lon, alt:c.alt != null ? c.alt : null, note:c.note || '', photo:c.photo })); S.cps = []; }
+  if (S.target && S.target.kind === 'cp' && !S.cps.some(c => c.id === S.target.id)) S.target = null;
+  S.v = 2; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+}
 let saveT; const save = () => { syncRoute(); queueLegs(); clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }, 300); };
 
 /* ---------- saved routes ---------- */
@@ -387,6 +402,7 @@ function onFix(p) {
 
 /* ---------- targets ---------- */
 const cpById = id => S.cps.find(c => c.id === id);
+const plById = id => S.places.find(c => c.id === id);
 const nextCp = () => S.cps.find(c => !c.reached);
 function lastReachedIdx() { let k = -1; S.cps.forEach((c, i) => { if (c.reached) k = i; }); return k; }
 function setTarget(t, msg) { S.target = t; save(); closeSheet(); if (msg) toast(msg); schedule(); }
@@ -401,6 +417,7 @@ function targetPt() {
   const t = S.target; if (!t) return null;
   if (t.kind === 'cp') return cpById(t.id) || null;
   if (t.kind === 'exit') return S.exits.find(e => e.id === t.id) || null;
+  if (t.kind === 'place') return plById(t.id) || null;
   if (t.kind === 'back') return S.track[t.idx] || null;
   if (t.kind === 'point') return t;
   return null;
@@ -414,7 +431,7 @@ function checkArrival() {
     const goal = backGoal(t.to), th = Math.max(12, r * .6);
     let j = -1; for (let i = goal; i <= t.idx; i++) if (dist(pos, S.track[i]) < th) { j = i; break; }
     if (j < 0) return;
-    if (j <= goal) { toast(`Back at ${t.to === 'start' ? 'your start point' : 'your last checkpoint'}`); S.target = nextCp() ? { kind:'cp', id:nextCp().id } : null; }
+    if (j <= goal) { toast(`Back at ${t.to === 'start' ? 'your start point' : 'your last checkpoint'}`); S.target = null; }
     else t.idx = j - 1;
     save();
     return;
@@ -422,7 +439,7 @@ function checkArrival() {
   if (d > r) return;
   if (t.kind === 'cp') {
     const c = cpById(t.id); c.reached = Date.now(); const n = nextCp();
-    S.target = n ? { kind:'cp', id:n.id } : null;
+    S.target = null; S.hint = n ? n.id : null;
     toast(n ? `${c.name} reached at ${fTime(c.reached)}${c.note ? ' · 📝 ' + (c.note.length > 60 ? c.note.slice(0, 58) + '…' : c.note) : ''}` : 'All checkpoints reached. Plan complete.');
     if (!n) { const r = curRoute(); if (r) { const T = trip(); r.runs = (r.runs || 0) + 1; r.last = Date.now(); if (T.total > 60000) r.best = r.best ? Math.min(r.best, T.total) : T.total; } setTimeout(() => { histOpen = null; openSheet('summary'); }, 600); }
   } else { toast(`You’ve reached ${tp.name}`); S.target = null; }
@@ -448,13 +465,14 @@ function planPath(cps = S.cps, upto = cps.length - 1) {
   const out = []; for (let i = 0; i <= upto && i < cps.length; i++) { const L = legOf(cps, i); if (L) L.pts.forEach(q => out.push({ lat:q[0], lon:q[1] })); out.push(cps[i]); } return out;
 }
 const pathLen = (cps = S.cps) => cps.reduce((a, c, i) => { if (!i) return 0; const L = legOf(cps, i); return a + (L ? L.d : dist(cps[i - 1], c)); }, 0);
+const placePair = () => { const t = S.target; if (!t || t.kind !== 'place' || !t.from) return null; const c = plById(t.id); return c ? [t.from, c] : null; };
 let legBusy = false, legT = 0; const legFail = {};
 const queueLegs = () => { clearTimeout(legT); legT = setTimeout(ensureLegs, 700); };
 async function ensureLegs() {
   if (legBusy || ST().route === 'line' || !navigator.onLine) return;
   legBusy = true; let got = 0;
   try {
-    const lists = [S.cps, ...S.routes.map(r => r.cps)];
+    const lists = [S.cps, ...S.routes.map(r => r.cps), ...(placePair() ? [placePair()] : [])];
     for (const cps of lists) for (let i = 1; i < cps.length; i++) {
       const a = cps[i - 1], b = cps[i], k = legKey(a, b); if (S.legs[k] || legFail[k] > Date.now()) continue;
       try {
@@ -468,7 +486,7 @@ async function ensureLegs() {
   if (got) { pruneLegs(); localStorage.setItem(KEY, JSON.stringify(S)); schedule(); if (sheet) renderSheet(); }
 }
 function pruneLegs() {
-  const keep = new Set(); [S.cps, ...S.routes.map(r => r.cps)].forEach(cps => cps.forEach((c, i) => { if (i) ['foot', 'bike', 'car'].forEach(m => keep.add(legKey(cps[i - 1], c, m))); }));
+  const keep = new Set(); [S.cps, ...S.routes.map(r => r.cps), ...(placePair() ? [placePair()] : [])].forEach(cps => cps.forEach((c, i) => { if (i) ['foot', 'bike', 'car'].forEach(m => keep.add(legKey(cps[i - 1], c, m))); }));
   Object.keys(S.legs).forEach(k => { if (!keep.has(k)) delete S.legs[k]; });
 }
 window.addEventListener('online', queueLegs);
@@ -514,6 +532,19 @@ function nav() {
     const goal = backGoal(t.to); let L = d; for (let i = t.idx; i > goal; i--) L += dist(S.track[i], S.track[i - 1]);
     d = L; label = 'By your track'; kick = 'Backtracking your track'; name = t.to === 'start' ? 'Start point' : 'Last checkpoint';
     cue = `Retracing ${t.idx - goal + 1} breadcrumbs in reverse. Next one is ${fDist(dist(pos, tp))} away on ${fBrgL(brg(pos, tp))}.`;
+  } else if (t.kind === 'place') {
+    kick = 'Going to · My places'; name = tp.name;
+    const pp = placePair(), L = pp && ST().route !== 'line' ? S.legs[legKey(pp[0], pp[1])] : null;
+    if (L) {
+      const poly = [pp[0], ...L.pts.map(q => ({ lat:q[0], lon:q[1] })), tp], on = onLine(poly, pos);
+      if (on && on.d < 400) {
+        label = 'Along the path'; d = on.total - on.along + (on.d > 40 ? on.d : 0);
+        if (on.d <= 40) { follow = pointAt(poly, on.along + 25); cue = `Follow the ${ST().route === 'car' ? 'road' : 'path'} for ${fDist(on.total - on.along)} to ${tp.name}. Next bit heads ${fBrgL(brg(pos, follow))}.`; }
+        else { follow = on; offD = on.d; warn = true; cue = `You’re ${fDist(on.d)} from the path. Head ${fBrgL(brg(pos, on))} to rejoin it, then ${fDist(on.total - on.along)} along it to ${tp.name}.`; }
+      } else if (on && Date.now() - (t.rt || 0) > 60000) { t.from = { lat:+pos.lat.toFixed(5), lon:+pos.lon.toFixed(5) }; t.rt = Date.now(); queueLegs(); }
+    }
+    if (!cue) cue = `${fDist(d)} in a straight line on ${fBrgL(brg(pos, tp))}.${ST().route !== 'line' && navigator.onLine ? ' Finding a path…' : ''}`;
+    if (tp.note && !warn) cue += ` 📝 ${tp.note}`;
   } else if (t.kind === 'exit') {
     kick = `Exit · ${tp.type}`; name = tp.name; cue = `${fDist(d)} in a straight line on ${fBrgL(brg(pos, tp))}. Check the ground before you follow a bearing across open country.`;
   } else { kick = t.kick || 'Going to'; name = t.name; cue = t.cue || `${fDist(d)} on ${fBrgL(brg(pos, tp))}.`; }
@@ -546,6 +577,7 @@ function render() {
   const n = nav();
   const offOn = n && n.warn && n.offD != null;
   $('offChip').hidden = !offOn; if (offOn) $('offTxt').textContent = `Off route · ${fDist(n.offD)}`;
+  $('stopBtn').hidden = !n; $('cue').classList.remove('go'); delete $('cue').dataset.act;
   if (n) {
     $('tKick').textContent = ST().fold === '1' ? `${n.kick} · ${fDist(n.d)} · ${n.eta}` : n.kick; $('tName').textContent = n.name; $('dLab').textContent = n.label;
     $('sDist').textContent = fDist(n.d); $('sBrg').textContent = fBrg(n.b); $('sEle').textContent = fDelta(n.climb); $('sEta').textContent = n.eta;
@@ -558,9 +590,11 @@ function render() {
     $('dial').classList.toggle('ok', ok); $('dialPoly').setAttribute('fill', ok ? '#56633f' : '#c67139');
   } else {
     $('dLab').textContent = 'Distance'; ['sDist', 'sBrg', 'sEta'].forEach(i => $(i).textContent = '—'); $('sEle').textContent = pos ? fEle(pos.alt) : '—';
-    $('tKick').textContent = pos ? 'No target' : 'Getting a fix';
-    $('tName').textContent = !pos ? 'Finding satellites…' : S.cps.length ? 'Plan complete' : 'Add a checkpoint';
-    if (pos) $('cue').textContent = S.cps.length ? S.tripOpen ? 'All checkpoints reached. Tap Finish to save this trip, or open 🏁 Trips to see your times.' : 'All checkpoints reached. Open 🏁 Trips to see your times, or use Backtrack or Nearest exit.' : 'Open Checkpoints to save where you’re standing, add points by coordinates, or import a GPX route.';
+    const hn = S.hint && cpById(S.hint) && !cpById(S.hint).reached ? cpById(S.hint) : null, allDone = S.cps.length && S.cps.every(c => c.reached);
+    $('tKick').textContent = !pos ? 'Getting a fix' : hn ? 'Next on your route' : 'Not guiding';
+    $('tName').textContent = !pos ? 'Finding satellites…' : hn ? hn.name : allDone ? 'Route complete' : 'Pick a place to go';
+    if (pos) $('cue').textContent = hn ? `Tap here to go to ${hn.name} (${fDist(dist(pos, hn))} on ${fBrgL(brg(pos, hn))}).` : allDone ? (S.tripOpen ? 'All checkpoints reached. Tap Finish to save this trip, or open 🏁 Trips to see your times.' : 'All checkpoints reached. Open 🏁 Trips to see your times, or use Backtrack or Nearest exit.') : 'Nothing is guiding you. Open Checkpoints and tap a place, then Go here, to get a route.';
+    if (pos && hn) { $('cue').classList.add('go'); $('cue').dataset.act = 'goNext'; }
     $('cue').classList.remove('warn'); $('dialArrow').style.transform = ''; $('tPhoto').hidden = true;
   }
   drawMap(n);
@@ -575,7 +609,7 @@ function drawMap(n) {
   $('recenter').hidden = !free;
   if (!o) { drawTiles(null); svg.innerHTML = `<text x="${cx}" y="${cy}" text-anchor="middle" font-family="Figtree" font-size="15" fill="#645c50">Waiting for your first GPS fix…</text>`; return; }
   let scale = mpp;
-  const pts = [...S.track, ...S.cps, ...S.exits, ...(pos ? [pos] : [])];
+  const pts = [...S.track, ...S.cps, ...S.exits, ...S.places, ...(pos ? [pos] : [])];
   if (overview && pts.length > 1) {
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; const ref = pts[0];
     pts.forEach(p => { const q = xy(p, ref); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); });
@@ -610,10 +644,18 @@ function drawMap(n) {
   }
   // track
   if (S.track.length) s += `<path d="${line(pos ? [...S.track, pos] : S.track)}" fill="none" stroke="#2e2b25" stroke-width="3" stroke-dasharray="0.1 5.5" stroke-linecap="round" stroke-linejoin="round" opacity="${S.target && S.target.kind === 'back' ? 1 : .6}"/>`;
+  // path to a place you chose
+  { const pp = placePair(), L = pp && ST().route !== 'line' ? S.legs[legKey(pp[0], pp[1])] : null;
+    if (L) { const pl = [pp[0], ...L.pts.map(q => ({ lat:q[0], lon:q[1] })), pp[1]]; s += `<path d="${line(pl)}" fill="none" stroke="#f9f4ed" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/><path d="${line(pl)}" fill="none" stroke="#c67139" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>`; } }
   // line to target
   if (n && pos) { const [a, b] = P(pos), [c, d] = P(n.follow || n.tp); s += `<path d="M${a} ${b}L${c} ${d}" stroke="#8c491a" stroke-width="2.5" stroke-dasharray="7 6" stroke-linecap="round"/><circle cx="${c}" cy="${d}" r="14" fill="none" stroke="#c67139" stroke-width="3" class="pulse"/>`; }
   // exits
   S.exits.forEach(e => { const [x, y] = P(e); s += `<rect x="${x - 10}" y="${y - 10}" width="20" height="20" rx="6" fill="#2e2b25"/><path d="M${x - 5} ${y}H${x + 5}M${x + 1} ${y - 4}L${x + 5} ${y}L${x + 1} ${y + 4}" stroke="#f5ead8" stroke-width="2" fill="none" stroke-linecap="round"/><text x="${x + 15}" y="${y + 4}" class="lb">${esc(e.name)}</text>`; });
+  // stand-alone places
+  S.places.forEach(c => {
+    const [x, y] = P(c), isT = S.target && S.target.kind === 'place' && S.target.id === c.id;
+    s += `<path d="M${x} ${y}c-3-9-11-12-11-20a11 11 0 0 1 22 0c0 8-8 11-11 20z" fill="${isT ? '#c67139' : '#56633f'}" stroke="#f5ead8" stroke-width="2.5"/><circle cx="${x}" cy="${y - 20}" r="3.8" fill="#f5ead8"/><text x="${x + 14}" y="${y - 16}" class="lb">${esc(c.name)}</text>`;
+  });
   // checkpoints
   S.cps.forEach((c, i) => {
     const [x, y] = P(c), isT = S.target && S.target.kind === 'cp' && S.target.id === c.id;
@@ -820,7 +862,7 @@ function finishTrip() {
     S.history.unshift(entry); S.history = S.history.slice(0, 60);
   }
   S.recording = false; S.tripOpen = false; S.brk = false; S.track = [];
-  S.cps.forEach(c => c.reached = null); S.target = S.cps.length ? { kind:'cp', id:S.cps[0].id } : null;
+  S.cps.forEach(c => c.reached = null); S.target = null; S.hint = null;
   keepAwake(false); save(); schedule();
   if (entry) { histOpen = entry.id; openSheet('summary'); toast('Trip saved to 🏁 Trips'); } else toast('Nothing recorded, so nothing was saved');
 }
@@ -829,19 +871,36 @@ function renderSheet() {
   const el = $('sheet'); let h = '';
   const st = ST();
   if (sheet === 'plan') {
-    const tot = S.cps.reduce((a, c, i) => i ? a + dist(S.cps[i - 1], c) : 0, 0);
-    h = head('Checkpoints', S.cps.length ? `${S.cps.length} checkpoint${S.cps.length > 1 ? 's' : ''} · ${fDist(ST().route === 'line' ? tot : pathLen())} ${ST().route === 'line' ? 'straight-line route' : 'route along paths'}` : 'Your plan is empty');
-    h += `<div style="display:flex;flex-direction:column;gap:2px">` + S.cps.map((c, i) => {
+    const cur = curRoute(), rtName = cur ? cur.name : 'Route being built (not saved yet)';
+    h = head('Places & checkpoints', `${S.places.length} place${S.places.length === 1 ? '' : 's'} · ${S.cps.length} route checkpoint${S.cps.length === 1 ? '' : 's'}`);
+    // add card
+    h += `<div class="card"><b>Add a point</b>
+      <input class="inp" id="cpName" placeholder="Name, e.g. Home, JIS, Hotel" autocomplete="off" value="${esc(draftName)}">
+      <input class="inp" id="cpCoord" placeholder="Coordinates (leave empty to use where you are)" autocomplete="off" inputmode="text">
+      <div class="seg"><button data-act="saveTo" data-v="place" class="${saveTo === 'place' ? 'on' : ''}">📍 My places</button><button data-act="saveTo" data-v="route" class="${saveTo === 'route' ? 'on' : ''}">🥾 ${esc(cur ? cur.name : 'Route')}</button></div>
+      <div class="note">${saveTo === 'place' ? 'A place stands on its own: no number, no line to other points. Good for Home, JIS, your hotel.' : cur ? `Adds checkpoint ${S.cps.length + 1} to “${esc(cur.name)}”. Make other route folders in 📚 Routes.` : 'Adds the next checkpoint to the route you’re building. Save it as a named route in 📚 Routes.'}</div>
+      <button class="big" data-act="savePt">Save</button></div>`;
+    // places
+    const pl = S.places.map(c => ({ c, d: pos ? dist(pos, c) : null })).sort((a, b) => (a.d ?? 0) - (b.d ?? 0) || a.c.name.localeCompare(b.c.name));
+    h += `<div class="sechd"><b>📍 My places</b><small class="mut">${pos && pl.length ? 'Closest first' : ''}</small></div>`;
+    if (pl.length > 6) h += `<input class="inp" id="plFind" placeholder="Search your places" autocomplete="off">`;
+    h += pl.length ? `<div style="display:flex;flex-direction:column;gap:2px" id="plList">` + pl.map(({ c, d }) => {
+      const isT = S.target && S.target.kind === 'place' && S.target.id === c.id;
+      const meta = [d != null ? `${fDist(d)} · ${fBrg(brg(pos, c))}` : fmtDD(c), c.note ? '📝 ' + (c.note.length > 40 ? c.note.slice(0, 38) + '…' : c.note) : ''].filter(Boolean).join(' · ');
+      return `<div data-n="${esc(c.name.toLowerCase())}"><button class="item ${isT ? 't' : ''}" data-act="plEdit" data-id="${c.id}"><span class="badge pl ${isT ? 't' : ''}"><span>📍</span></span><span style="flex:1"><span class="h">${esc(c.name)}</span><small>${esc(meta)}</small></span>${isT ? '<span class="tag t">Going</span>' : ''}</button>` +
+        (editId === c.id ? `<div class="ed"><button class="sec" data-act="plGo" data-id="${c.id}">Go here</button><button class="sec" data-act="plRen" data-id="${c.id}">Rename</button><button class="sec" data-act="plToRoute" data-id="${c.id}">Add to route</button><button class="sec" data-act="plDel" data-id="${c.id}" style="color:#8c491a">Delete</button></div>` : '') + `</div>`;
+    }).join('') + `</div>` : `<div class="note">No places yet. Save spots like Home, JIS or your hotel here. They won’t be numbered or joined up.</div>`;
+    // route checkpoints
+    h += `<div class="sechd"><b>🥾 ${esc(rtName)}</b><small class="mut">${S.cps.length ? fDist(ST().route === 'line' ? S.cps.reduce((a, c, i) => i ? a + dist(S.cps[i - 1], c) : 0, 0) : pathLen()) : ''}</small></div>`;
+    h += S.cps.length ? `<div style="display:flex;flex-direction:column;gap:2px">` + S.cps.map((c, i) => {
       const isT = S.target && S.target.kind === 'cp' && S.target.id === c.id;
       const meta = [c.note ? '📝 ' + (c.note.length > 40 ? c.note.slice(0, 38) + '…' : c.note) : '', pos ? `${fDist(dist(pos, c))} · ${fBrg(brg(pos, c))}` : '', c.alt != null ? fEle(c.alt) : ''].filter(Boolean).join(' · ') || fmtDD(c);
-      return `<button class="item ${isT ? 't' : ''}" data-act="cpEdit" data-id="${c.id}"><span class="badge ${isT ? 't' : c.reached ? 'done' : ''}">${i + 1}</span>${photos[c.id] ? `<img class="thumb" src="${photos[c.id]}" alt="">` : ''}<span style="flex:1"><span class="h">${esc(c.name)}</span><small>${esc(meta)}</small></span><span class="tag ${isT ? 't' : c.reached ? 'd' : ''}">${isT ? 'Target' : c.reached ? 'Reached ' + fTime(c.reached) : 'To do'}</span></button>` +
-        (editId === c.id ? `<div class="ed"><button class="sec" data-act="cpGo" data-id="${c.id}">Go here</button><button class="sec" data-act="cpNote" data-id="${c.id}">📝 Note &amp; photo</button><button class="sec" data-act="cpUp" data-id="${c.id}">↑</button><button class="sec" data-act="cpDown" data-id="${c.id}">↓</button><button class="sec" data-act="cpRen" data-id="${c.id}">Rename</button><button class="sec" data-act="cpReset" data-id="${c.id}">${c.reached ? 'Mark to do' : 'Mark reached'}</button><button class="sec" data-act="cpDel" data-id="${c.id}" style="color:#8c491a">Delete</button></div>` : '');
-    }).join('') + `</div>`;
-    h += `<button class="big" data-act="cpHere" ${pos ? '' : 'disabled'}>Save where I’m standing</button>`;
-    h += `<div class="card"><b>Add by coordinates</b><input class="inp" id="cpName" placeholder="Name (optional)" autocomplete="off"><input class="inp" id="cpCoord" placeholder="4.89012, 114.94210  or  4°53′24″N 114°56′32″E" autocomplete="off" inputmode="text"><button class="sec" data-act="cpAdd">Add checkpoint</button></div>`;
+      return `<button class="item ${isT ? 't' : ''}" data-act="cpEdit" data-id="${c.id}"><span class="badge ${isT ? 't' : c.reached ? 'done' : ''}">${i + 1}</span>${photos[c.id] ? `<img class="thumb" src="${photos[c.id]}" alt="">` : ''}<span style="flex:1"><span class="h">${esc(c.name)}</span><small>${esc(meta)}</small></span><span class="tag ${isT ? 't' : c.reached ? 'd' : ''}">${isT ? 'Going' : c.reached ? 'Reached ' + fTime(c.reached) : 'To do'}</span></button>` +
+        (editId === c.id ? `<div class="ed"><button class="sec" data-act="cpGo" data-id="${c.id}">Go here</button><button class="sec" data-act="cpNote" data-id="${c.id}">📝 Note &amp; photo</button><button class="sec" data-act="cpUp" data-id="${c.id}">↑</button><button class="sec" data-act="cpDown" data-id="${c.id}">↓</button><button class="sec" data-act="cpRen" data-id="${c.id}">Rename</button><button class="sec" data-act="cpReset" data-id="${c.id}">${c.reached ? 'Mark to do' : 'Mark reached'}</button><button class="sec" data-act="cpToPlace" data-id="${c.id}">Move to My places</button><button class="sec" data-act="cpDel" data-id="${c.id}" style="color:#8c491a">Delete</button></div>` : '');
+    }).join('') + `</div>` : `<div class="note">No route checkpoints. For a hike or a city route, switch Save to 🥾 and add points in order, or load a route in 📚 Routes.</div>`;
     h += `<div class="g2"><label class="sec" style="display:grid;place-items:center">Import GPX<input type="file" id="gpxIn" accept=".gpx,application/gpx+xml,application/xml,text/xml" hidden></label><button class="sec" data-act="gpx">Export GPX</button></div>`;
-    if (S.cps.length) h += `<button class="sec" data-act="cpClear">Clear all checkpoints</button>`;
-    h += `<div class="note">${ST().route === 'line' ? 'Checkpoints are joined in order by straight lines.' : 'Checkpoints are joined along real paths and roads (change this in Settings).'} You reach one when you’re within ${fDist(+st.arrive)}, then the next becomes your target.</div>`;
+    if (S.cps.length) h += `<button class="sec" data-act="cpClear">Clear route checkpoints</button>`;
+    h += `<div class="note">Nothing guides you until you tap a point and choose Go here. Tap ✕ Stop on the main screen to stop guiding. Route checkpoints are joined ${ST().route === 'line' ? 'by straight lines' : 'along real paths and roads'}; you reach one inside ${fDist(+st.arrive)}.</div>`;
   } else if (sheet === 'back') {
     h = head('Backtrack', 'Retrace the track your phone recorded');
     if (S.track.length < 2) h += `<div class="card">No track yet. Tap <b>Start recording track</b> when you set off, and Waymark drops a breadcrumb every few metres.</div>`;
@@ -864,8 +923,8 @@ function renderSheet() {
     h = head(pos ? 'You are here' : 'Locating…', pos ? `Fix at ${fTime(pos.t)} · ${S.track.length} breadcrumbs recorded` : 'Hold still with a clear view of the sky');
     if (!pos) h += `<div class="card">Waiting for satellites. This works without phone signal, but can take a minute the first time or under trees.</div>`;
     else {
-      const near = S.cps.map(c => ({ c, d:dist(pos, c) })).sort((a, b) => a.d - b.d)[0], ri = routeInfo();
-      h += `<div class="card g"><div class="kick" style="color:var(--g800)">Where you are</div><div class="h" style="font-size:21px;line-height:1.2">${near ? `${fDist(near.d)} ${CARD(brg(near.c, pos))} of ${esc(near.c.name)}` : 'No checkpoints saved yet'}</div>${ri ? `<div style="font-size:13px">${ri.d > 40 ? `${fDist(ri.d)} off your planned route, between ${esc(S.cps[ri.i].name)} and ${esc(S.cps[ri.i + 1].name)}.` : `On your planned route, between ${esc(S.cps[ri.i].name)} and ${esc(S.cps[ri.i + 1].name)}.`}</div>` : ''}</div>`;
+      const near = [...S.places, ...S.cps].map(c => ({ c, d:dist(pos, c) })).sort((a, b) => a.d - b.d)[0], ri = routeInfo();
+      h += `<div class="card g"><div class="kick" style="color:var(--g800)">Where you are</div><div class="h" style="font-size:21px;line-height:1.2">${near ? `${fDist(near.d)} ${CARD(brg(near.c, pos))} of ${esc(near.c.name)}` : 'No places saved yet'}</div>${ri ? `<div style="font-size:13px">${ri.d > 40 ? `${fDist(ri.d)} off your planned route, between ${esc(S.cps[ri.i].name)} and ${esc(S.cps[ri.i + 1].name)}.` : `On your planned route, between ${esc(S.cps[ri.i].name)} and ${esc(S.cps[ri.i + 1].name)}.`}</div>` : ''}</div>`;
       h += [['Latitude, longitude', fmtDD(pos)], ['Degrees, minutes, seconds', fmtDMS(pos)], ['UTM', utm(pos.lat, pos.lon)]].map(([l, v]) => `<div class="kv"><span><small>${l}</small><b>${esc(v)}</b></span><button class="sec" style="height:36px" data-act="copy" data-v="${esc(v)}">Copy</button></div>`).join('');
       const fh = trueHead();
       h += `<div class="card g3" style="display:grid"><div><small class="mut">Elevation</small><div class="h" style="font-size:18px">${fEle(pos.alt)}</div></div><div><small class="mut">Accuracy</small><div class="h" style="font-size:18px">±${fDist(pos.acc)}</div></div><div><small class="mut">Facing</small><div class="h" style="font-size:18px">${fh != null ? fBrg(fh) + ' ' + CARD(fh) : '—'}</div></div></div>`;
@@ -954,6 +1013,8 @@ function renderSheet() {
   }
   el.innerHTML = h;
   const gi = $('gpxIn'); if (gi) gi.onchange = importGPX;
+  const pf = $('plFind'); if (pf) pf.oninput = () => { const q = pf.value.trim().toLowerCase(); document.querySelectorAll('#plList > div').forEach(r => r.hidden = q && !r.dataset.n.includes(q)); };
+  const cn = $('cpName'); if (cn) cn.oninput = () => { draftName = cn.value; };
   const pi = $('phIn'); if (pi) pi.onchange = async ev => {
     const f = ev.target.files[0], c = cpById(cpOpen); if (!f || !c) return;
     try { const u = await shrinkPhoto(f); await PH.put(c.id, u); photos[c.id] = u; c.photo = true; save(); renderSheet(); schedule(); toast('Photo saved'); }
@@ -964,11 +1025,12 @@ function renderSheet() {
 /* ---------- GPX ---------- */
 function exportGPX(src) {
   if (!src || src.type) src = S;
-  const cps = src.cps || [], exits = src.exits || [], track = src.track || [];
+  const cps = src.cps || [], exits = src.exits || [], track = src.track || [], places = src === S ? S.places : [];
   const x = s => esc(s);
   const g = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Waymark" xmlns="http://www.topografix.com/GPX/1/1">\n` +
     cps.map(c => `<wpt lat="${c.lat}" lon="${c.lon}">${c.alt != null ? `<ele>${c.alt}</ele>` : ''}<name>${x(c.name)}</name>${c.note ? `<desc>${x(c.note)}</desc>` : ''}<type>checkpoint</type></wpt>`).join('\n') + '\n' +
     exits.map(e => `<wpt lat="${e.lat}" lon="${e.lon}"><name>${x(e.name)}</name><type>exit:${x(e.type)}</type></wpt>`).join('\n') + '\n' +
+    places.map(c => `<wpt lat="${c.lat}" lon="${c.lon}"><name>${x(c.name)}</name>${c.note ? `<desc>${x(c.note)}</desc>` : ''}<type>place</type></wpt>`).join('\n') + '\n' +
     (cps.length ? `<rte><name>${x(src.name || 'Waymark plan')}</name>${cps.map(c => `<rtept lat="${c.lat}" lon="${c.lon}"><name>${x(c.name)}</name>${c.note ? `<desc>${x(c.note)}</desc>` : ''}</rtept>`).join('')}</rte>\n` : '') +
     (track.length ? `<trk><name>${x(src.name || 'Waymark track')}</name><trkseg>${track.map(p => `<trkpt lat="${p.lat}" lon="${p.lon}">${p.alt != null ? `<ele>${p.alt}</ele>` : ''}<time>${new Date(p.t).toISOString()}</time></trkpt>`).join('')}</trkseg></trk>\n` : '') + '</gpx>';
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([g], { type:'application/gpx+xml' }));
@@ -986,11 +1048,11 @@ function importGPX(ev) {
       const ty = (el.querySelector('type') || {}).textContent || '', p = { lat:+el.getAttribute('lat'), lon:+el.getAttribute('lon') };
       if (isNaN(p.lat) || isNaN(p.lon)) return;
       if (ty.startsWith('exit:')) { S.exits.push({ id:uid(), name:nm(el), type:ty.slice(5) || 'Exit', ...p }); ex++; }
+      else if (ty === 'place') { const ds = el.querySelector('desc'); S.places.push({ id:uid(), name:nm(el), ...p, alt:ele(el), note: ds ? ds.textContent.trim() : '' }); n++; }
       else { const ds = el.querySelector('desc') || el.querySelector('cmt'); S.cps.push({ id:uid(), name:nm(el), ...p, alt:ele(el), reached:null, note: ds ? ds.textContent.trim() : '' }); n++; }
     });
     if (d.querySelectorAll('rtept').length) d.querySelectorAll('wpt').forEach(el => { const ty = (el.querySelector('type') || {}).textContent || ''; if (ty.startsWith('exit:')) { S.exits.push({ id:uid(), name:nm(el), type:ty.slice(5), lat:+el.getAttribute('lat'), lon:+el.getAttribute('lon') }); ex++; } });
-    if (!S.target && nextCp()) S.target = { kind:'cp', id:nextCp().id };
-    save(); renderSheet(); schedule(); toast(n || ex ? `Imported ${n} checkpoint${n === 1 ? '' : 's'}${ex ? ` and ${ex} exit${ex === 1 ? '' : 's'}` : ''}` : 'No points found in that file');
+    save(); renderSheet(); schedule(); toast(n || ex ? `Imported ${n} point${n === 1 ? '' : 's'}${ex ? ` and ${ex} exit${ex === 1 ? '' : 's'}` : ''}` : 'No points found in that file');
   }).catch(() => toast('Could not read that file'));
 }
 
@@ -1001,7 +1063,7 @@ async function keepAwake(on) {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.recording) keepAwake(true); });
 
 /* ---------- actions ---------- */
-let exType = 'Road';
+let exType = 'Road', saveTo = 'place', draftName = '';
 const A = {
   start: async () => { S.seen = true; save(); $('intro').hidden = true; startGPS(); await enableCompass(); },
   intro: () => { closeSheet(); $('intro').hidden = false; },
@@ -1026,20 +1088,41 @@ const A = {
   orient: () => { const g = ST().orient !== 'ground'; S.settings.orient = g ? 'ground' : 'north'; if (g && magHead == null) enableCompass(); save(); schedule(); toast(g ? 'Map turns with you, so the map matches the ground' : 'Map stays north up'); },
   fold: () => { S.settings.fold = ST().fold === '1' ? '0' : '1'; save(); schedule(); },
   rec: () => {
-    if (S.cps.length && S.cps.every(c => c.reached)) { S.cps.forEach(c => c.reached = null); S.target = { kind:'cp', id:S.cps[0].id }; }
+    if (S.cps.length && S.cps.every(c => c.reached)) { S.cps.forEach(c => c.reached = null); S.hint = null; }
     S.track = []; S.tripOpen = true; S.brk = false;
     S.recording = !S.recording;
     if (S.recording && pos && pos.acc < 60) S.track.push({ lat:+pos.lat.toFixed(6), lon:+pos.lon.toFixed(6), alt:pos.alt != null ? Math.round(pos.alt) : null, t:pos.t });
     if (S.recording && pos && !S.exits.length) S.exits.push({ id:uid(), name:'Start point', type:'Where you set off', lat:pos.lat, lon:pos.lon, alt:pos.alt });
     keepAwake(S.recording); save(); schedule(); toast('Recording. Use Pause for breaks and Finish at the end.');
   },
-  cpHere: () => { if (!pos) return; const c = { id:uid(), name:`Checkpoint ${S.cps.length + 1}`, lat:pos.lat, lon:pos.lon, alt:pos.alt != null ? Math.round(pos.alt) : null, reached:Date.now() }; S.cps.push(c); save(); toast(`${c.name} saved here. Add a note or photo?`); cpOpen = c.id; openSheet('cp'); schedule(); },
-  cpAdd: () => {
-    const p = parseCoord($('cpCoord').value); if (!p) { toast('Couldn’t read those coordinates'); return; }
-    const c = { id:uid(), name:$('cpName').value.trim() || `Checkpoint ${S.cps.length + 1}`, ...p, alt:null, reached:null }; S.cps.push(c);
-    if (!S.target || S.target.kind !== 'cp') S.target = { kind:'cp', id:nextCp().id };
-    save(); renderSheet(); schedule(); toast(`${c.name} added`);
+  savePt: () => {
+    const name = ($('cpName').value || '').trim(), raw = ($('cpCoord').value || '').trim();
+    if (!name) { toast('Give it a name first, e.g. Home or JIS'); $('cpName').focus(); return; }
+    let p = null;
+    if (raw) { p = parseCoord(raw); if (!p) { toast('Couldn’t read those coordinates'); return; } }
+    else if (pos) p = { lat:pos.lat, lon:pos.lon, alt:pos.alt != null ? Math.round(pos.alt) : null };
+    else { toast('No GPS fix yet. Paste coordinates instead.'); return; }
+    draftName = '';
+    if (saveTo === 'place') {
+      if (S.places.some(c => c.name.toLowerCase() === name.toLowerCase()) && $('cpName').dataset.sure !== '1') { $('cpName').dataset.sure = '1'; toast(`You already have a place called ${name}. Tap Save again to keep both.`); return; }
+      S.places.push({ id:uid(), name, lat:p.lat, lon:p.lon, alt:p.alt != null ? p.alt : null, note:'' });
+      save(); renderSheet(); schedule(); toast(`${name} saved to My places`);
+    } else {
+      const c = { id:uid(), name, lat:p.lat, lon:p.lon, alt:p.alt != null ? p.alt : null, reached:null, note:'' };
+      S.cps.push(c); save(); toast(`${name} added as checkpoint ${S.cps.length}${raw ? '' : '. Add a note or photo?'}`);
+      if (raw) { renderSheet(); schedule(); } else { cpOpen = c.id; openSheet('cp'); schedule(); }
+    }
   },
+  saveTo: el => { draftName = ($('cpName') || {}).value || draftName; saveTo = el.dataset.v; renderSheet(); },
+  plEdit: el => { draftName = ($('cpName') || {}).value || draftName; editId = editId === el.dataset.id ? null : el.dataset.id; renderSheet(); },
+  plGo: el => { const c = plById(el.dataset.id); S.hint = null; setTarget({ kind:'place', id:c.id, from: pos ? { lat:+pos.lat.toFixed(5), lon:+pos.lon.toFixed(5) } : null, rt:Date.now() }, `Going to ${c.name}`); queueLegs(); },
+  plRen: el => { const c = plById(el.dataset.id); const row = el.parentElement; row.innerHTML = `<input class="inp" id="renIn" value="${esc(c.name)}" style="flex:1"><button class="sec" data-act="plRenOk" data-id="${c.id}">Save</button>`; $('renIn').focus(); },
+  plRenOk: el => { const c = plById(el.dataset.id); c.name = $('renIn').value.trim() || c.name; save(); renderSheet(); schedule(); },
+  plToRoute: el => { const c = plById(el.dataset.id); S.cps.push({ id:uid(), name:c.name, lat:c.lat, lon:c.lon, alt:c.alt != null ? c.alt : null, reached:null, note:c.note || '' }); save(); renderSheet(); schedule(); toast(`${c.name} copied into the route as checkpoint ${S.cps.length}`); },
+  plDel: el => { const c = plById(el.dataset.id); if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to delete'; return; } S.places = S.places.filter(x => x !== c); if (S.target && S.target.kind === 'place' && S.target.id === c.id) S.target = null; save(); renderSheet(); schedule(); },
+  cpToPlace: el => { const c = cpById(el.dataset.id); S.places.push({ id:uid(), name:c.name, lat:c.lat, lon:c.lon, alt:c.alt != null ? c.alt : null, note:c.note || '' }); S.cps = S.cps.filter(x => x !== c); if (S.target && S.target.id === c.id) S.target = null; save(); renderSheet(); schedule(); toast(`${c.name} moved to My places`); },
+  stopNav: () => { S.target = null; S.hint = null; save(); schedule(); toast('Stopped guiding'); },
+  goNext: () => { const c = S.hint && cpById(S.hint); if (!c) return; S.hint = null; setTarget({ kind:'cp', id:c.id }, `Going to ${c.name}`); },
   rtSave: () => {
     if (!S.cps.length) return;
     const r = { id:uid(), name:$('rtName').value.trim() || `Route ${S.routes.length + 1}`, cps:[], exits:[], diff:autoDiff(S.cps), created:Date.now(), runs:0, best:null, last:null };
@@ -1053,8 +1136,8 @@ const A = {
     if (!curRoute()) S.cps.forEach(dropPhoto);
     S.routeId = r.id; S.cps = r.cps.map(c => ({ ...c, reached:null })); S.exits = r.exits.map(e => ({ ...e }));
     S.track = []; S.recording = false; keepAwake(false); free = null; overview = true;
-    S.target = S.cps.length ? { kind:'cp', id:S.cps[0].id } : null;
-    loadPhotos(S.cps); save(); closeSheet(); schedule(); toast(`Loaded “${r.name}”`);
+    S.target = null; S.hint = null;
+    loadPhotos(S.cps); save(); closeSheet(); schedule(); toast(`Loaded “${r.name}”. Tap a checkpoint, then Go here, to start.`);
   },
   rtRen: el => { const r = S.routes.find(x => x.id === el.dataset.id); const row = el.parentElement; row.innerHTML = `<input class="inp" id="renIn" value="${esc(r.name)}" style="flex:1"><button class="sec" data-act="rtRenOk" data-id="${r.id}">Save</button>`; $('renIn').focus(); },
   rtRenOk: el => { const r = S.routes.find(x => x.id === el.dataset.id); r.name = $('renIn').value.trim() || r.name; save(); renderSheet(); },
@@ -1072,16 +1155,16 @@ const A = {
   cnSave: () => { const c = cpById(cpOpen); if (!c) return; c.name = $('cnName').value.trim() || c.name; c.note = $('cnNote').value.trim(); save(); schedule(); toast('Checkpoint saved'); openSheet('plan'); },
   phDel: el => { const c = cpById(cpOpen); if (!c) return; if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to remove'; return; } dropPhoto(c); c.photo = false; save(); renderSheet(); schedule(); },
   cpEdit: el => { editId = editId === el.dataset.id ? null : el.dataset.id; renderSheet(); },
-  cpGo: el => setTarget({ kind:'cp', id:el.dataset.id }, `Target set to ${cpById(el.dataset.id).name}`),
+  cpGo: el => { S.hint = null; setTarget({ kind:'cp', id:el.dataset.id }, `Going to ${cpById(el.dataset.id).name}`); },
   cpUp: el => { const i = S.cps.findIndex(c => c.id === el.dataset.id); if (i > 0) [S.cps[i - 1], S.cps[i]] = [S.cps[i], S.cps[i - 1]]; save(); renderSheet(); schedule(); },
   cpDown: el => { const i = S.cps.findIndex(c => c.id === el.dataset.id); if (i < S.cps.length - 1) [S.cps[i + 1], S.cps[i]] = [S.cps[i], S.cps[i + 1]]; save(); renderSheet(); schedule(); },
   cpRen: el => { const c = cpById(el.dataset.id); const row = el.parentElement; row.innerHTML = `<input class="inp" id="renIn" value="${esc(c.name)}" style="flex:1"><button class="sec" data-act="cpRenOk" data-id="${c.id}">Save</button>`; $('renIn').focus(); },
   cpRenOk: el => { const c = cpById(el.dataset.id); c.name = $('renIn').value.trim() || c.name; save(); renderSheet(); schedule(); },
-  cpReset: el => { const c = cpById(el.dataset.id); c.reached = c.reached ? null : Date.now(); if (!c.reached && (!S.target || S.target.kind !== 'cp')) S.target = { kind:'cp', id:nextCp().id }; save(); renderSheet(); schedule(); },
-  cpDel: el => { const c = cpById(el.dataset.id); if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to delete'; return; } dropPhoto(c); S.cps = S.cps.filter(x => x !== c); if (S.target && S.target.id === c.id) S.target = nextCp() ? { kind:'cp', id:nextCp().id } : null; save(); renderSheet(); schedule(); },
+  cpReset: el => { const c = cpById(el.dataset.id); c.reached = c.reached ? null : Date.now(); save(); renderSheet(); schedule(); },
+  cpDel: el => { const c = cpById(el.dataset.id); if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to delete'; return; } dropPhoto(c); S.cps = S.cps.filter(x => x !== c); if (S.target && S.target.id === c.id) S.target = null; if (S.hint === c.id) S.hint = null; save(); renderSheet(); schedule(); },
   cpClear: el => { if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to clear all checkpoints'; return; } syncRoute(); S.routeId = null; S.cps.forEach(dropPhoto); S.cps = []; if (S.target && S.target.kind === 'cp') S.target = null; save(); renderSheet(); schedule(); },
   gpx: exportGPX,
-  newTrip: el => { if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to start a new trip'; return; } S.track = []; S.recording = false; keepAwake(false); S.cps.forEach(c => c.reached = null); S.target = S.cps.length ? { kind:'cp', id:S.cps[0].id } : null; save(); closeSheet(); schedule(); toast('Ready for a new trip'); },
+  newTrip: el => { if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to start a new trip'; return; } S.track = []; S.recording = false; keepAwake(false); S.cps.forEach(c => c.reached = null); S.target = null; S.hint = null; save(); closeSheet(); schedule(); toast('Ready for a new trip'); },
   back: el => { const to = el.dataset.v, g = backGoal(to); if (S.track.length - 1 <= g) { toast('You’re already there'); return; } let ni = S.track.length - 1; if (pos) { let bd = Infinity; S.track.forEach((c, i) => { if (i < g) return; const d = dist(pos, c); if (d < bd) { bd = d; ni = i; } }); } setTarget({ kind:'back', to, idx:ni }, 'Backtrack on. Follow the dotted trail. Recording pauses until you’re back.'); checkArrival(); schedule(); },
   trackClear: el => { if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to clear the track'; return; } S.track = []; if (S.target && S.target.kind === 'back') S.target = null; save(); renderSheet(); schedule(); },
   exitGo: el => { const e = S.exits.find(x => x.id === el.dataset.id); setTarget({ kind:'exit', id:e.id }, `Heading for ${e.name}`); },
