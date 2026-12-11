@@ -347,7 +347,17 @@ function parseCoord(s) {
 
 /* ---------- heading ---------- */
 const mapRot = () => !overview && ST().orient === 'ground' && magHead != null ? trueHead() : 0;
-const trueHead = () => magHead != null ? N360(magHead + (+ST().decl || 0)) : (pos && pos.course != null && pos.speed > 0.7 ? pos.course : null);
+// Moving above ~7 km/h (driving, cycling, brisk jog), GPS direction of travel is far more reliable than the
+// phone's compass, which a car's metal, magnetic mounts and chargers can throw off by tens of degrees.
+let moving = false, lastFix = null, lastCourse = null, lastMoveT = 0;
+const gpsHead = () => pos && pos.course != null && (pos.speed == null || pos.speed > 0.7) ? pos.course : null;
+const trueHead = () => {
+  if (moving && gpsHead() != null) { headSrc = 'gps'; return gpsHead(); }
+  // just stopped (traffic lights, junction): keep the last direction of travel for 30 s rather than jump to a car-confused compass
+  if (lastCourse != null && Date.now() - lastMoveT < 30000) { headSrc = 'gps'; return lastCourse; }
+  if (magHead != null) { headSrc = 'compass'; return N360(magHead + (+ST().decl || 0)); }
+  const g = gpsHead(); headSrc = g != null ? 'gps' : null; return g;
+};
 function onOrient(e) {
   let h = null;
   const so = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
@@ -393,6 +403,16 @@ function startGPS() {
 function onFix(p) {
   const c = p.coords;
   pos = { lat:c.latitude, lon:c.longitude, alt:c.altitude, acc:c.accuracy, speed:c.speed, course:(c.heading != null && !isNaN(c.heading)) ? c.heading : null, t:p.timestamp };
+  // fill in speed and direction from the last two fixes when the phone doesn't report them
+  if (lastFix && pos.acc < 30) {
+    const dd = dist(lastFix, pos), dt = (pos.t - lastFix.t) / 1000;
+    if (dt > 0 && (pos.speed == null || isNaN(pos.speed))) pos.speed = dd / dt;
+    if (pos.course == null && dd > Math.max(8, pos.acc)) pos.course = brg(lastFix, pos);
+  }
+  if (!lastFix || dist(lastFix, pos) > Math.max(8, pos.acc) || pos.t - lastFix.t > 15000) lastFix = { lat:pos.lat, lon:pos.lon, t:pos.t };
+  else if (pos.course == null && moving && lastCourse != null) pos.course = lastCourse;
+  if (pos.course != null) lastCourse = pos.course;
+  const sp = pos.speed || 0; moving = moving ? sp > 1.2 : sp > 2; if (moving) lastMoveT = Date.now();
   if (S.recording && pos.acc < 60 && !(S.target && S.target.kind === 'back')) {
     const last = S.track[S.track.length - 1];
     if (!last || S.brk || dist(last, pos) > Math.max(6, pos.acc / 2)) { const pt = { lat:+pos.lat.toFixed(6), lon:+pos.lon.toFixed(6), alt:pos.alt != null ? Math.round(pos.alt) : null, t:pos.t }; if (S.brk && last) pt.brk = 1; S.brk = false; S.track.push(pt); save(); }
@@ -763,7 +783,7 @@ function drawCompass(n) {
   const h = trueHead(), svg = $('cDial');
   $('cKick').textContent = n ? n.kick : 'Compass'; $('cName').textContent = n ? n.name : 'No target';
   $('cPerm').hidden = magHead != null;
-  $('cNote').textContent = magHead != null ? `Heading from the phone’s compass · ${ST().north === 'magnetic' ? 'magnetic north' : 'true north'}. Hold the phone flat, away from metal.` : h != null ? 'Heading from GPS while you walk. Turn on the compass for heading when standing still.' : 'Turn on the compass, or start walking so GPS can work out your heading.';
+  $('cNote').textContent = headSrc === 'gps' && (moving || Date.now() - lastMoveT < 30000) ? 'Heading from GPS: your direction of travel. Used while you move faster than about 7 km/h, because the compass is unreliable in a car.' : magHead != null ? `Heading from the phone’s compass · ${ST().north === 'magnetic' ? 'magnetic north' : 'true north'}. Hold the phone flat, away from metal.` : h != null ? 'Heading from GPS while you walk. Turn on the compass for heading when standing still.' : 'Turn on the compass, or start walking so GPS can work out your heading.';
   let ticks = '', maj = '';
   for (let i = 0; i < 72; i++) { const a = rad(i * 5), M = i % 6 === 0, r1 = 138, r2 = M ? 116 : 126; const d = `M${(165 + Math.sin(a) * r1).toFixed(1)} ${(165 - Math.cos(a) * r1).toFixed(1)}L${(165 + Math.sin(a) * r2).toFixed(1)} ${(165 - Math.cos(a) * r2).toFixed(1)}`; M ? maj += d : ticks += d; }
   const rot = h == null ? 0 : -h, ok = n && n.rel != null && Math.abs(n.rel) < 8, col = ok ? '#56633f' : '#c67139';
