@@ -192,7 +192,7 @@ input,select{font:inherit;font-size:16px;color:var(--text)}
   <div class="stats">
     <div><small id="dLab">Distance</small><b id="sDist">—</b></div>
     <div><small>Bearing</small><b id="sBrg">—</b></div>
-    <div><small>Elevation</small><b id="sEle">—</b></div>
+    <div><small id="eLab">Elevation</small><b id="sEle">—</b></div>
     <div><small>ETA</small><b id="sEta">—</b></div>
   </div>
   <div id="cue">Waymark uses your phone’s satellite GPS, so it works with no signal. Save checkpoints as you go, or add them by coordinates.</div>
@@ -308,14 +308,16 @@ const toast = m => { $('toastTxt').textContent = m; $('toast').hidden = false; c
 /* ---------- formatting ---------- */
 const ST = () => S.settings;
 const imp = () => ST().units === 'imperial';
-const fDist = m => imp() ? (m < 305 ? `${Math.max(10, Math.round(m * 3.281 / 10) * 10).toLocaleString()} ft` : `${(m / 1609.34).toFixed(m < 16093 ? 2 : 1)} mi`) : (m < 1000 ? `${Math.max(5, Math.round(m / 5) * 5)} m` : `${(m / 1000).toFixed(m < 10000 ? 2 : 1)} km`);
+const fDist = m => imp() ? (m < 305 ? `${Math.max(10, Math.round(m * 3.281 / 10) * 10).toLocaleString()} ft` : (m >= 160934 ? `${Math.round(m / 1609.34).toLocaleString()} mi` : `${(m / 1609.34).toFixed(m < 16093 ? 2 : 1)} mi`)) : (m < 1000 ? `${Math.max(5, Math.round(m / 5) * 5)} m` : (m >= 100000 ? `${Math.round(m / 1000).toLocaleString()} km` : `${(m / 1000).toFixed(m < 10000 ? 2 : 1)} km`));
 const fEle = m => m == null ? '—' : imp() ? `${Math.round(m * 3.281).toLocaleString()} ft` : `${Math.round(m).toLocaleString()} m`;
 const fDelta = m => m == null ? '—' : (m >= 0 ? '+' : '−') + fEle(Math.abs(m));
 const disp = b => N360(b - (ST().north === 'magnetic' ? +ST().decl || 0 : 0));
 const fBrg = b => { b = disp(b); return ST().bfmt === 'mils' ? `${String(Math.round(b * 6400 / 360) % 6400).padStart(4, '0')} mil` : `${String(Math.round(b) % 360).padStart(3, '0')}°`; };
 const fBrgL = b => `${fBrg(b)} ${CARD(b)}`;
 const fDur = min => { min = Math.max(1, Math.round(min)); const h = Math.floor(min / 60), m = min % 60; return h ? `${h}h ${String(m).padStart(2, '0')}` : `${m} min`; };
-const eta = (m, climb) => fDur(m / (ST().speed * 1000 / 60) + Math.max(0, climb || 0) / 10);
+let liveV = null; // smoothed ground speed, m/s
+const fastNow = () => moving && liveV != null && liveV > 2.5;
+const eta = (m, climb) => fastNow() ? fDur(m / liveV / 60) : fDur(m / (ST().speed * 1000 / 60) + Math.max(0, climb || 0) / 10);
 const fTime = t => new Date(t).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' });
 const dms = (v, p, n) => { const a = Math.abs(v), d = Math.floor(a), mf = (a - d) * 60, mm = Math.floor(mf), ss = ((mf - mm) * 60).toFixed(1); return `${d}°${String(mm).padStart(2, '0')}′${ss.padStart(4, '0')}″${v >= 0 ? p : n}`; };
 function utm(lat, lon) {
@@ -414,6 +416,7 @@ function onFix(p) {
   else if (pos.course == null && moving && lastCourse != null) pos.course = lastCourse;
   if (pos.course != null) lastCourse = pos.course;
   const sp = pos.speed || 0; moving = moving ? sp > 1.2 : sp > 2; if (moving) lastMoveT = Date.now();
+  if (pos.speed != null && !isNaN(pos.speed) && pos.acc < 100) liveV = liveV == null || !moving ? pos.speed : liveV * 0.7 + pos.speed * 0.3;
   if (S.recording && pos.acc < 60 && !(S.target && S.target.kind === 'back')) {
     const last = S.track[S.track.length - 1];
     if (!last || S.brk || dist(last, pos) > Math.max(6, pos.acc / 2)) { const pt = { lat:+pos.lat.toFixed(6), lon:+pos.lon.toFixed(6), alt:pos.alt != null ? Math.round(pos.alt) : null, t:pos.t }; if (S.brk && last) pt.brk = 1; S.brk = false; S.track.push(pt); save(); }
@@ -602,6 +605,7 @@ function render() {
   if (n) {
     $('tKick').textContent = ST().fold === '1' ? `${n.kick} · ${fDist(n.d)} · ${n.eta}` : n.kick; $('tName').textContent = n.name; $('dLab').textContent = n.label;
     $('sDist').textContent = fDist(n.d); $('sBrg').textContent = fBrg(n.b); $('sEle').textContent = fDelta(n.climb); $('sEta').textContent = n.eta;
+    if (fastNow()) { $('eLab').textContent = 'Speed'; $('sEle').textContent = fSpeed(liveV); } else $('eLab').textContent = 'Elevation';
     $('cue').textContent = n.cue; $('cue').classList.toggle('warn', n.warn);
     { const c = S.target && S.target.kind === 'cp' ? cpById(S.target.id) : null, ph = c && photos[c.id];
       if (c && c.note && !n.warn) $('cue').textContent = `📝 ${c.note}  ·  ${fDist(n.d)} on ${fBrgL(n.b)}`;
@@ -611,6 +615,7 @@ function render() {
     $('dial').classList.toggle('ok', ok); $('dialPoly').setAttribute('fill', ok ? '#56633f' : '#c67139');
   } else {
     $('dLab').textContent = 'Distance'; ['sDist', 'sBrg', 'sEta'].forEach(i => $(i).textContent = '—'); $('sEle').textContent = pos ? fEle(pos.alt) : '—';
+    if (fastNow()) { $('eLab').textContent = 'Speed'; $('sEle').textContent = fSpeed(liveV); } else $('eLab').textContent = 'Elevation';
     const hn = S.hint && cpById(S.hint) && !cpById(S.hint).reached ? cpById(S.hint) : null, allDone = S.cps.length && S.cps.every(c => c.reached);
     $('tKick').textContent = !pos ? 'Getting a fix' : hn ? 'Next on your route' : 'Not guiding';
     $('tName').textContent = !pos ? 'Finding satellites…' : hn ? hn.name : allDone ? 'Route complete' : 'Pick a place to go';
@@ -618,6 +623,7 @@ function render() {
     if (pos && hn) { $('cue').classList.add('go'); $('cue').dataset.act = 'goNext'; }
     $('cue').classList.remove('warn'); $('dialArrow').style.transform = ''; $('tPhoto').hidden = true;
   }
+  ['sDist', 'sBrg', 'sEle', 'sEta'].forEach(i => { const L = $(i).textContent.length; $(i).style.fontSize = L > 8 ? '14px' : L > 6 ? '16px' : ''; });
   drawMap(n);
   if (!$('compass').hidden) drawCompass(n);
 }
@@ -628,7 +634,7 @@ function drawMap(n) {
   const panelH = $('panel').offsetHeight, cx = W / 2, cy = Math.max(170, (H - panelH) * 0.55 + 20);
   let o = free || pos || S.track[S.track.length - 1] || S.cps[0];
   $('recenter').hidden = !free;
-  { const vh = viewTrip && S.history.find(x => x.id === viewTrip); $('viewChip').hidden = !vh; if (vh) $('viewTxt').textContent = `${tripKind(trip(vh)).icon} ${tripName(vh)}`; else viewTrip = null; }
+  { const vh = viewTrip && S.history.find(x => x.id === viewTrip); $('viewChip').hidden = !vh; if (vh) $('viewTxt').textContent = `${tripKind(trip(vh), vh).icon} ${tripName(vh)}`; else viewTrip = null; }
   if (!o) { drawTiles(null); svg.innerHTML = `<text x="${cx}" y="${cy}" text-anchor="middle" font-family="Figtree" font-size="15" fill="#645c50">Waiting for your first GPS fix…</text>`; return; }
   let scale = mpp;
   const VH = viewTrip && S.history.find(x => x.id === viewTrip);
@@ -832,14 +838,18 @@ function trip(src = S) {
   return { d, moving, up, down, hi, lo, t0, t1, paused, total: t0 && t1 ? t1 - t0 - paused : 0, done, all: cps.length && done.length === cps.length };
 }
 // what kind of trip it was, from average moving speed
-const KINDS = [['Walk', '🚶', 2.2], ['Run', '🏃', 3.9], ['Cycle', '🚴', 8.5], ['Drive', '🚗', Infinity]];
-function tripKind(T) {
-  const sec = (T.moving || T.total) / 1000; if (!T.d || sec <= 0) return { label:'Walk', icon:'🚶', v:0 };
-  const v = T.d / sec, k = KINDS.find(x => v < x[2]); return { label:k[0], icon:k[1], v };
+const KINDS = [['Walk', '🚶', 2.2], ['Run', '🏃', 3.9], ['Cycle', '🚴', 8.5], ['Drive', '🚗', 36], ['Train', '🚆', 90], ['Flight', '✈️', Infinity]];
+const ALLK = { Walk:'🚶', Run:'🏃', Cycle:'🚴', Drive:'🚗', Train:'🚆', Boat:'⛴️', Flight:'✈️' };
+function tripKind(T, H) {
+  const sec = (T.moving || T.total) / 1000, v = T.d && sec > 0 ? T.d / sec : 0;
+  if (H && H.kind && ALLK[H.kind]) return { label:H.kind, icon:ALLK[H.kind], v };
+  if (!v) return { label:'Walk', icon:'🚶', v:0 };
+  if (T.hi != null && T.hi > 2500) return { label:'Flight', icon:'✈️', v };
+  const k = KINDS.find(x => v < x[2]); return { label:k[0], icon:k[1], v };
 }
 const fSpeed = v => imp() ? `${(v * 2.23694).toFixed(v * 2.23694 < 10 ? 1 : 0)} mph` : `${(v * 3.6).toFixed(v * 3.6 < 10 ? 1 : 0)} km/h`;
 // trips that were auto-named "Walk · date" show their detected type instead
-const tripName = H => !H.routeId && /^(Walk|Run|Cycle|Drive) · /.test(H.name || '') ? `${tripKind(trip(H)).label} · ${H.name.split(' · ').slice(1).join(' · ')}` : H.name;
+const tripName = H => !H.routeId && /^(Walk|Run|Cycle|Drive|Train|Boat|Flight) · /.test(H.name || '') ? `${tripKind(trip(H), H).label} · ${H.name.split(' · ').slice(1).join(' · ')}` : H.name;
 // map tiles behind a trip picture: returns <image> elements for an SVG drawn with P() at sc metres per unit
 function tilesFor(P, ref, sc, w, h, scaleUp = 1) {
   const base = BASES[ST().base] || BASES.topo; if (!navigator.onLine && !base) return '';
@@ -883,7 +893,7 @@ function tripPic(w, h, src = S) {
 // 1080×1350 picture: map with your track, then the numbers
 async function tripImage(H) {
   const W = 1080, Hh = 1350, MH = 860, c = document.createElement('canvas'); c.width = W; c.height = Hh;
-  const g = c.getContext('2d'), T = trip(H), K = tripKind(T), tr = H.track || [];
+  const g = c.getContext('2d'), T = trip(H), K = tripKind(T, H), tr = H.track || [];
   try { await document.fonts.ready; } catch (e) {}
   const FH = getComputedStyle(document.documentElement).getPropertyValue('--fh').split(',')[0].trim() || 'sans-serif', FB = 'Figtree, sans-serif';
   g.fillStyle = '#f5ead8'; g.fillRect(0, 0, W, Hh); g.fillStyle = '#ebddc5'; g.fillRect(0, 0, W, MH);
@@ -918,14 +928,14 @@ async function tripImage(H) {
   g.textAlign = 'left'; g.fillStyle = '#201e1d'; g.font = `700 64px ${FH}`; g.fillText(`${tripName(H)}`, 64, MH + 100);
   g.font = `500 30px ${FB}`; g.fillStyle = '#645c50';
   g.fillText(`${K.label} · ${new Date(T.t0 || H.t0).toLocaleDateString([], { weekday:'short', day:'numeric', month:'short', year:'numeric' })} · ${fTime(T.t0 || H.t0)}${T.t1 ? '–' + fTime(T.t1) : ''}`, 64, MH + 150);
-  const pace = T.d > 50 && (T.moving || T.total) ? (T.moving || T.total) / 60000 / (imp() ? T.d / 1609.34 : T.d / 1000) : null, fast = K.label === 'Cycle' || K.label === 'Drive';
+  const pace = T.d > 50 && (T.moving || T.total) ? (T.moving || T.total) / 60000 / (imp() ? T.d / 1609.34 : T.d / 1000) : null, fast = !['Walk', 'Run'].includes(K.label);
   const stats = [['Distance', T.d ? fDist(T.d) : '—'], ['Time', T.total ? fClock(T.total) : '—'], fast ? ['Avg speed', K.v ? fSpeed(K.v) : '—'] : [imp() ? 'Pace /mi' : 'Pace /km', pace ? fClock(pace * 60000) : '—'], ['Climb', T.up ? '+' + fEle(T.up) : '—']];
   stats.forEach(([k, v], i) => { const x = 64 + i * 245, y = MH + 220; g.font = `500 26px ${FB}`; g.fillStyle = '#645c50'; g.fillText(k, x, y); g.font = `700 46px ${FH}`; g.fillStyle = '#201e1d'; g.fillText(v, x, y + 56); });
   g.font = `700 26px ${FB}`; g.fillStyle = '#c67139'; g.fillText('WayMark', 64, Hh - 44);
   return await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('blob')), 'image/png'));
 }
 function tripText(src = S) {
-  const T = trip(src), cps = src.cps || [], K = tripKind(T), lines = [src.name ? `Waymark · ${K.icon} ${tripName(src)}` : 'Waymark trip summary'];
+  const T = trip(src), cps = src.cps || [], K = tripKind(T, src), lines = [src.name ? `Waymark · ${K.icon} ${tripName(src)}` : 'Waymark trip summary'];
   if (K.v && src.name) lines.push(`Average speed: ${fSpeed(K.v)}`);
   if (T.t0) lines.push(new Date(T.t0).toLocaleDateString([], { weekday:'short', day:'numeric', month:'short', year:'numeric' }) + `, started ${fTime(T.t0)}`);
   if (T.d) lines.push(`Distance: ${fDist(T.d)}`);
@@ -941,7 +951,7 @@ function tripBlock(src) {
   const pace = T.d > 50 && (T.moving || T.total) ? (T.moving || T.total) / 60000 / (imp() ? T.d / 1609.34 : T.d / 1000) : null;
   const tile = (k, v) => `<div class="card" style="padding:10px 12px;gap:2px"><small class="mut" style="font-size:11px">${k}</small><b class="h" style="font-size:20px;line-height:1.1">${v}</b></div>`;
   h += `<div class="g3">${tile('Distance', T.d ? fDist(T.d) : '—')}${tile('Total time', T.total ? fClock(T.total) : '—')}${tile('Moving', T.moving ? fClock(T.moving) : '—')}</div>`;
-  const K = tripKind(T), fast = K.label === 'Cycle' || K.label === 'Drive';
+  const K = tripKind(T, src), fast = !['Walk', 'Run'].includes(K.label);
   h += `<div class="g3">${tile('Climb', T.up ? '+' + fEle(T.up) : '—')}${tile('Descent', T.down ? '−' + fEle(T.down) : '—')}${fast ? tile('Avg speed', K.v ? fSpeed(K.v) : '—') : tile(imp() ? 'Pace /mi' : 'Pace /km', pace ? fClock(pace * 60000) : '—')}</div>`;
   if (T.paused > 60000) h += `<div class="note">Paused for ${fClock(T.paused)} (not counted in time or distance).</div>`;
   if (cps.length) {
@@ -1087,8 +1097,10 @@ function renderSheet() {
     const H0 = histOpen && S.history.find(x => x.id === histOpen);
     if (H0) {
       const T = trip(H0);
-      h = head(`${tripKind(T).icon} ${tripName(H0)}`, `${new Date(T.t0 || H0.t0).toLocaleDateString([], { weekday:'short', day:'numeric', month:'short', year:'numeric' })} · ${fTime(T.t0 || H0.t0)}${T.t1 ? '–' + fTime(T.t1) : ''}`);
+      h = head(`${tripKind(T, H0).icon} ${tripName(H0)}`, `${new Date(T.t0 || H0.t0).toLocaleDateString([], { weekday:'short', day:'numeric', month:'short', year:'numeric' })} · ${fTime(T.t0 || H0.t0)}${T.t1 ? '–' + fTime(T.t1) : ''}`);
       h += tripBlock(H0);
+      { const K = tripKind(T, H0); h += `<div style="display:flex;gap:6px;overflow-x:auto;scrollbar-width:none">${Object.entries(ALLK).map(([k, ic]) => `<button class="sec" style="height:36px;flex:none;font-size:13px;${K.label === k ? 'background:var(--n900);color:var(--n100);border-color:transparent' : ''}" data-act="hKind" data-v="${k}">${ic} ${k}</button>`).join('')}</div>`;
+        if (K.label === 'Flight' && T.hi != null) h += `<div class="note">Highest point recorded: ${fEle(T.hi)}. GPS drops out away from the window, so the line may have gaps.</div>`; }
       h += `<button class="big" data-act="hView">🗺 View on map</button>`;
       h += `<div class="g2"><button class="sec" data-act="hPic">Share as picture</button><button class="sec" data-act="hGpx">Save GPX</button></div>`;
       h += `<button class="sec" data-act="share" data-v="${esc(tripText(H0))}">Share as text</button>`;
@@ -1103,7 +1115,7 @@ function renderSheet() {
       } else h += `<div class="card"><span>Tap <b>Start recording track</b> when you set off. Use <b>Pause</b> for breaks and <b>Finish</b> at the end, and the trip is saved here with distance, time, climb and checkpoint times.</span></div>`;
       if (S.history.length) {
         h += `<b style="font-size:13px;margin-top:6px">Past trips</b>`;
-        h += S.history.map(x => { const t = trip(x); return `<button class="tcard" data-act="hOpen" data-id="${x.id}"><span class="rcov" style="width:64px;height:64px">${routePic(x.track.length > 1 ? x.track.filter((p, i) => i % Math.ceil(x.track.length / 60) === 0) : x.cps, 64, 64)}</span><span style="flex:1"><span class="h">${tripKind(t).icon} ${esc(tripName(x))}</span><small>${new Date(t.t0 || x.t0).toLocaleDateString([], { weekday:'short', day:'numeric', month:'short' })} · ${fTime(t.t0 || x.t0)}</small><small>${[t.d ? fDist(t.d) : '', t.total ? fClock(t.total) : '', x.cps.length ? `${t.done.length}/${x.cps.length} checkpoints` : ''].filter(Boolean).join(' · ')}</small></span></button>`; }).join('');
+        h += S.history.map(x => { const t = trip(x); return `<button class="tcard" data-act="hOpen" data-id="${x.id}"><span class="rcov" style="width:64px;height:64px">${routePic(x.track.length > 1 ? x.track.filter((p, i) => i % Math.ceil(x.track.length / 60) === 0) : x.cps, 64, 64)}</span><span style="flex:1"><span class="h">${tripKind(t, x).icon} ${esc(tripName(x))}</span><small>${new Date(t.t0 || x.t0).toLocaleDateString([], { weekday:'short', day:'numeric', month:'short' })} · ${fTime(t.t0 || x.t0)}</small><small>${[t.d ? fDist(t.d) : '', t.total ? fClock(t.total) : '', x.cps.length ? `${t.done.length}/${x.cps.length} checkpoints` : ''].filter(Boolean).join(' · ')}</small></span></button>`; }).join('');
       }
     }
   } else if (sheet === 'settings') {
@@ -1194,6 +1206,7 @@ const A = {
   finishTrip: el => { if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to finish'; setTimeout(() => { el.dataset.sure = ''; schedule(); if (sheet === 'summary') renderSheet(); }, 4000); return; } el.dataset.sure = ''; finishTrip(); },
   trips: () => { histOpen = null; if (sheet === 'summary') renderSheet(); else openSheet('summary'); },
   hOpen: el => { histOpen = el.dataset.id; renderSheet(); $('sheet').scrollTop = 0; },
+  hKind: el => { const x = S.history.find(y => y.id === histOpen); if (!x) return; const auto = tripKind(trip(x)).label; x.kind = el.dataset.v === auto ? undefined : el.dataset.v; save(); renderSheet(); schedule(); },
   hView: () => { const x = S.history.find(y => y.id === histOpen); if (!x || x.track.length < 2) { toast('This trip has no track to show'); return; } viewTrip = x.id; free = null; overview = true; closeSheet(); schedule(); },
   unview: () => { viewTrip = null; overview = false; schedule(); },
   hPic: async () => {
