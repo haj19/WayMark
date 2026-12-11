@@ -175,6 +175,7 @@ input,select{font:inherit;font-size:16px;color:var(--text)}
   <div class="chip" id="gpsChip"><i></i><span id="gpsTxt">No fix yet</span></div>
   <div class="chip" id="recChip" hidden><i></i><span id="recTxt">Recording</span></div>
   <div class="chip" id="offChip" hidden><i></i><span id="offTxt"></span></div>
+  <button class="chip" id="viewChip" data-act="unview" hidden style="background:#3d472b;color:#f0fae1"><span id="viewTxt"></span> ✕</button>
 </div>
 
 <div class="panel" id="panel">
@@ -301,7 +302,7 @@ function shrinkPhoto(file) {
 }
 
 /* ---------- live state ---------- */
-let pos = null, magHead = null, headSrc = null, sheet = null, editId = null, mpp = 2, overview = false, wake = null, toastT, free = null, lastView = null, cpOpen = null, histOpen = null;
+let viewTrip = null, pos = null, magHead = null, headSrc = null, sheet = null, editId = null, mpp = 2, overview = false, wake = null, toastT, free = null, lastView = null, cpOpen = null, histOpen = null;
 const toast = m => { $('toastTxt').textContent = m; $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, 2600); };
 
 /* ---------- formatting ---------- */
@@ -627,9 +628,11 @@ function drawMap(n) {
   const panelH = $('panel').offsetHeight, cx = W / 2, cy = Math.max(170, (H - panelH) * 0.55 + 20);
   let o = free || pos || S.track[S.track.length - 1] || S.cps[0];
   $('recenter').hidden = !free;
+  { const vh = viewTrip && S.history.find(x => x.id === viewTrip); $('viewChip').hidden = !vh; if (vh) $('viewTxt').textContent = `${tripKind(trip(vh)).icon} ${tripName(vh)}`; else viewTrip = null; }
   if (!o) { drawTiles(null); svg.innerHTML = `<text x="${cx}" y="${cy}" text-anchor="middle" font-family="Figtree" font-size="15" fill="#645c50">Waiting for your first GPS fix…</text>`; return; }
   let scale = mpp;
-  const pts = [...S.track, ...S.cps, ...S.exits, ...S.places, ...(pos ? [pos] : [])];
+  const VH = viewTrip && S.history.find(x => x.id === viewTrip);
+  const pts = VH && VH.track.length > 1 ? VH.track : [...S.track, ...S.cps, ...S.exits, ...S.places, ...(pos ? [pos] : [])];
   if (overview && pts.length > 1) {
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; const ref = pts[0];
     pts.forEach(p => { const q = xy(p, ref); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); });
@@ -661,6 +664,12 @@ function drawMap(n) {
     s += real ? `<path d="${line(pp)}" fill="none" stroke="#c67139" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>`
       : `<path d="${line(pp)}" fill="none" stroke="#c67139" stroke-width="4" stroke-dasharray="0.1 9" stroke-linecap="round"/>`;
     const k = lastReachedIdx(); if (k > 0) s += `<path d="${line(planPath(S.cps, k))}" fill="none" stroke="#56633f" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`;
+  }
+  // a saved trip you're looking at
+  if (VH && VH.track.length > 1) {
+    s += `<path d="${line(VH.track)}" fill="none" stroke="#f9f4ed" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/><path d="${line(VH.track)}" fill="none" stroke="#3d472b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`;
+    const [ax, ay] = P(VH.track[0]), [bx, by] = P(VH.track[VH.track.length - 1]);
+    s += `<circle cx="${ax}" cy="${ay}" r="7" fill="#2e2b25" stroke="#f5ead8" stroke-width="2.5"/><circle cx="${bx}" cy="${by}" r="8" fill="#c67139" stroke="#f5ead8" stroke-width="3"/>`;
   }
   // track
   if (S.track.length) s += `<path d="${line(pos ? [...S.track, pos] : S.track)}" fill="none" stroke="#2e2b25" stroke-width="3" stroke-dasharray="0.1 5.5" stroke-linecap="round" stroke-linejoin="round" opacity="${S.target && S.target.kind === 'back' ? 1 : .6}"/>`;
@@ -822,6 +831,35 @@ function trip(src = S) {
   const t1 = Math.max(tr.length ? tr[tr.length - 1].t : 0, done.length ? done[done.length - 1].reached : 0) || null;
   return { d, moving, up, down, hi, lo, t0, t1, paused, total: t0 && t1 ? t1 - t0 - paused : 0, done, all: cps.length && done.length === cps.length };
 }
+// what kind of trip it was, from average moving speed
+const KINDS = [['Walk', '🚶', 2.2], ['Run', '🏃', 3.9], ['Cycle', '🚴', 8.5], ['Drive', '🚗', Infinity]];
+function tripKind(T) {
+  const sec = (T.moving || T.total) / 1000; if (!T.d || sec <= 0) return { label:'Walk', icon:'🚶', v:0 };
+  const v = T.d / sec, k = KINDS.find(x => v < x[2]); return { label:k[0], icon:k[1], v };
+}
+const fSpeed = v => imp() ? `${(v * 2.23694).toFixed(v * 2.23694 < 10 ? 1 : 0)} mph` : `${(v * 3.6).toFixed(v * 3.6 < 10 ? 1 : 0)} km/h`;
+// trips that were auto-named "Walk · date" show their detected type instead
+const tripName = H => !H.routeId && /^(Walk|Run|Cycle|Drive) · /.test(H.name || '') ? `${tripKind(trip(H)).label} · ${H.name.split(' · ').slice(1).join(' · ')}` : H.name;
+// map tiles behind a trip picture: returns <image> elements for an SVG drawn with P() at sc metres per unit
+function tilesFor(P, ref, sc, w, h, scaleUp = 1) {
+  const base = BASES[ST().base] || BASES.topo; if (!navigator.onLine && !base) return '';
+  const toLL = (sx, sy, P0) => P0;
+  let z = Math.round(Math.log2(40075016.686 * Math.cos(rad(ref.lat)) / (256 * sc / scaleUp)));
+  z = Math.max(3, Math.min(base.max, z));
+  // find the lat/lon of the picture corners by inverting P on two probe points
+  const a = P(ref), b = P({ lat: ref.lat + 0.01, lon: ref.lon + 0.01 });
+  const kx = (b[0] - a[0]) / 0.01, ky = (b[1] - a[1]) / 0.01;
+  const ll = (x, y) => ({ lat: ref.lat + (y - a[1]) / ky, lon: ref.lon + (x - a[0]) / kx });
+  const tl = ll(0, 0), br = ll(w, h);
+  let n, x0, x1, y0, y1;
+  for (;;) { n = 2 ** z; x0 = Math.floor(lon2t(tl.lon, n)); x1 = Math.floor(lon2t(br.lon, n)); y0 = Math.max(0, Math.floor(lat2t(tl.lat, n))); y1 = Math.min(n - 1, Math.floor(lat2t(br.lat, n))); if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 30 || z <= 3) break; z--; }
+  const out = [];
+  for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
+    const wx = ((tx % n) + n) % n, p0 = P({ lat: t2lat(ty, n), lon: t2lon(tx, n) }), p1 = P({ lat: t2lat(ty + 1, n), lon: t2lon(tx + 1, n) });
+    out.push({ url: base.url(z, wx, ty), x: +p0[0], y: +p0[1], w: p1[0] - p0[0] + 0.6, h: p1[1] - p0[1] + 0.6 });
+  }
+  return out;
+}
 function tripPic(w, h, src = S) {
   const tr = src.track || [], cps = src.cps || [];
   const pts = [...tr, ...cps]; if (pts.length < 2) return '';
@@ -830,15 +868,65 @@ function tripPic(w, h, src = S) {
   const sc = Math.max((x1 - x0) / (w - 60), (y1 - y0) / (h - 50), 0.2), ox = (w - (x1 - x0) / sc) / 2, oy = (h - (y1 - y0) / sc) / 2;
   const P = p => { const q = xy(p, ref); return [(ox + (q.x - x0) / sc).toFixed(1), (h - oy - (q.y - y0) / sc).toFixed(1)]; };
   const line = arr => arr.map((p, i) => (i && !p.brk ? 'L' : 'M') + P(p).join(' ')).join(' ');
-  let s2 = `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;border-radius:20px;background:var(--surface)">`;
+  let s2 = `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;border-radius:20px;background:var(--surface)"><defs><clipPath id="tpc"><rect width="${w}" height="${h}" rx="20"/></clipPath></defs><g clip-path="url(#tpc)">`;
+  if (ST().base !== 'none' && navigator.onLine) {
+    const Pn = p => P(p).map(Number), tl = tilesFor(Pn, ref, sc, w, h, 1.6);
+    s2 += tl.map(t => `<image href="${t.url}" x="${t.x.toFixed(1)}" y="${t.y.toFixed(1)}" width="${t.w.toFixed(1)}" height="${t.h.toFixed(1)}" preserveAspectRatio="none"/>`).join('') + (tl.length ? `<rect width="${w}" height="${h}" fill="#f5ead8" opacity=".18"/>` : '');
+  }
   if (cps.length > 1) s2 += `<path d="${line(src === S ? planPath() : cps)}" fill="none" stroke="#c67139" stroke-width="3" stroke-dasharray="0.1 7" stroke-linecap="round"/>`;
-  if (tr.length > 1) s2 += `<path d="${line(tr)}" fill="none" stroke="#56633f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`;
+  if (tr.length > 1) s2 += `<path d="${line(tr)}" fill="none" stroke="#f9f4ed" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/><path d="${line(tr)}" fill="none" stroke="#3d472b" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>`;
   cps.forEach((c, i) => { const [x, y] = P(c); s2 += `<circle cx="${x}" cy="${y}" r="10" fill="${c.reached ? '#56633f' : '#f5ead8'}" stroke="${c.reached ? '#f5ead8' : '#8c491a'}" stroke-width="2.5"/><text x="${x}" y="${+y + 4}" text-anchor="middle" font-family="Figtree" font-weight="700" font-size="10" fill="${c.reached ? '#f5ead8' : '#643312'}">${i + 1}</text>`; });
   if (tr.length) { const [x, y] = P(tr[0]); s2 += `<circle cx="${x}" cy="${y}" r="6" fill="#2e2b25" stroke="#f5ead8" stroke-width="2"/>`; }
-  return s2 + '</svg>';
+  if (tr.length > 1) { const [x, y] = P(tr[tr.length - 1]); s2 += `<circle cx="${x}" cy="${y}" r="7" fill="#c67139" stroke="#f5ead8" stroke-width="2.5"/>`; }
+  return s2 + '</g></svg>';
+}
+// 1080×1350 picture: map with your track, then the numbers
+async function tripImage(H) {
+  const W = 1080, Hh = 1350, MH = 860, c = document.createElement('canvas'); c.width = W; c.height = Hh;
+  const g = c.getContext('2d'), T = trip(H), K = tripKind(T), tr = H.track || [];
+  try { await document.fonts.ready; } catch (e) {}
+  const FH = getComputedStyle(document.documentElement).getPropertyValue('--fh').split(',')[0].trim() || 'sans-serif', FB = 'Figtree, sans-serif';
+  g.fillStyle = '#f5ead8'; g.fillRect(0, 0, W, Hh); g.fillStyle = '#ebddc5'; g.fillRect(0, 0, W, MH);
+  const pts = tr.length > 1 ? tr : (H.cps || []);
+  let P = null, sc = 1, ref = pts[0];
+  if (pts.length > 1) {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    pts.forEach(p => { const q = xy(p, ref); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); });
+    sc = Math.max((x1 - x0) / (W - 160), (y1 - y0) / (MH - 160), 0.3);
+    const ox = (W - (x1 - x0) / sc) / 2, oy = (MH - (y1 - y0) / sc) / 2;
+    P = p => { const q = xy(p, ref); return [ox + (q.x - x0) / sc, MH - oy - (q.y - y0) / sc]; };
+    // map tiles (skipped quietly if offline or the tile server refuses)
+    if (ST().base !== 'none' && navigator.onLine) {
+      const tl = tilesFor(P, ref, sc, W, MH, 1.4);
+      const imgs = await Promise.all(tl.map(t => new Promise(res => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => res({ im, t }); im.onerror = () => res(null); im.src = t.url; setTimeout(() => res(null), 8000); })));
+      imgs.forEach(r => { if (r) g.drawImage(r.im, r.t.x, r.t.y, r.t.w, r.t.h); });
+      try { g.getImageData(0, 0, 1, 1); } catch (e) { g.fillStyle = '#ebddc5'; g.fillRect(0, 0, W, MH); }
+      g.fillStyle = 'rgba(245,234,216,.15)'; g.fillRect(0, 0, W, MH);
+    }
+    const path = () => { g.beginPath(); tr.forEach((p, i) => { const [x, y] = P(p); (i && !p.brk) ? g.lineTo(x, y) : g.moveTo(x, y); }); };
+    g.lineCap = g.lineJoin = 'round';
+    if (tr.length > 1) { path(); g.strokeStyle = 'rgba(249,244,237,.95)'; g.lineWidth = 18; g.stroke(); path(); g.strokeStyle = '#3d472b'; g.lineWidth = 10; g.stroke(); }
+    (H.cps || []).forEach((cp, i) => { const [x, y] = P(cp); g.beginPath(); g.arc(x, y, 20, 0, 7); g.fillStyle = cp.reached ? '#56633f' : '#f5ead8'; g.fill(); g.lineWidth = 5; g.strokeStyle = '#f5ead8'; g.stroke(); g.fillStyle = cp.reached ? '#f5ead8' : '#643312'; g.font = `700 20px ${FB}`; g.textAlign = 'center'; g.fillText(String(i + 1), x, y + 7); });
+    if (tr.length > 1) {
+      const dot = (p, r, col) => { const [x, y] = P(p); g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = col; g.fill(); g.lineWidth = 6; g.strokeStyle = '#f5ead8'; g.stroke(); };
+      dot(tr[0], 14, '#2e2b25'); dot(tr[tr.length - 1], 17, '#c67139');
+    }
+  }
+  // attribution
+  const base = BASES[ST().base]; if (base && ST().base !== 'none') { g.font = `500 18px ${FB}`; g.textAlign = 'right'; g.fillStyle = 'rgba(46,43,37,.7)'; g.fillText(base.attr, W - 24, MH - 18); }
+  // text
+  g.textAlign = 'left'; g.fillStyle = '#201e1d'; g.font = `700 64px ${FH}`; g.fillText(`${tripName(H)}`, 64, MH + 100);
+  g.font = `500 30px ${FB}`; g.fillStyle = '#645c50';
+  g.fillText(`${K.label} · ${new Date(T.t0 || H.t0).toLocaleDateString([], { weekday:'short', day:'numeric', month:'short', year:'numeric' })} · ${fTime(T.t0 || H.t0)}${T.t1 ? '–' + fTime(T.t1) : ''}`, 64, MH + 150);
+  const pace = T.d > 50 && (T.moving || T.total) ? (T.moving || T.total) / 60000 / (imp() ? T.d / 1609.34 : T.d / 1000) : null, fast = K.label === 'Cycle' || K.label === 'Drive';
+  const stats = [['Distance', T.d ? fDist(T.d) : '—'], ['Time', T.total ? fClock(T.total) : '—'], fast ? ['Avg speed', K.v ? fSpeed(K.v) : '—'] : [imp() ? 'Pace /mi' : 'Pace /km', pace ? fClock(pace * 60000) : '—'], ['Climb', T.up ? '+' + fEle(T.up) : '—']];
+  stats.forEach(([k, v], i) => { const x = 64 + i * 245, y = MH + 220; g.font = `500 26px ${FB}`; g.fillStyle = '#645c50'; g.fillText(k, x, y); g.font = `700 46px ${FH}`; g.fillStyle = '#201e1d'; g.fillText(v, x, y + 56); });
+  g.font = `700 26px ${FB}`; g.fillStyle = '#c67139'; g.fillText('WayMark', 64, Hh - 44);
+  return await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('blob')), 'image/png'));
 }
 function tripText(src = S) {
-  const T = trip(src), cps = src.cps || [], lines = [src.name ? `Waymark · ${src.name}` : 'Waymark trip summary'];
+  const T = trip(src), cps = src.cps || [], K = tripKind(T), lines = [src.name ? `Waymark · ${K.icon} ${tripName(src)}` : 'Waymark trip summary'];
+  if (K.v && src.name) lines.push(`Average speed: ${fSpeed(K.v)}`);
   if (T.t0) lines.push(new Date(T.t0).toLocaleDateString([], { weekday:'short', day:'numeric', month:'short', year:'numeric' }) + `, started ${fTime(T.t0)}`);
   if (T.d) lines.push(`Distance: ${fDist(T.d)}`);
   if (T.total) lines.push(`Time: ${fClock(T.total)}${T.moving ? ` (moving ${fClock(T.moving)})` : ''}`);
@@ -853,7 +941,8 @@ function tripBlock(src) {
   const pace = T.d > 50 && (T.moving || T.total) ? (T.moving || T.total) / 60000 / (imp() ? T.d / 1609.34 : T.d / 1000) : null;
   const tile = (k, v) => `<div class="card" style="padding:10px 12px;gap:2px"><small class="mut" style="font-size:11px">${k}</small><b class="h" style="font-size:20px;line-height:1.1">${v}</b></div>`;
   h += `<div class="g3">${tile('Distance', T.d ? fDist(T.d) : '—')}${tile('Total time', T.total ? fClock(T.total) : '—')}${tile('Moving', T.moving ? fClock(T.moving) : '—')}</div>`;
-  h += `<div class="g3">${tile('Climb', T.up ? '+' + fEle(T.up) : '—')}${tile('Descent', T.down ? '−' + fEle(T.down) : '—')}${tile(imp() ? 'Pace /mi' : 'Pace /km', pace ? fClock(pace * 60000) : '—')}</div>`;
+  const K = tripKind(T), fast = K.label === 'Cycle' || K.label === 'Drive';
+  h += `<div class="g3">${tile('Climb', T.up ? '+' + fEle(T.up) : '—')}${tile('Descent', T.down ? '−' + fEle(T.down) : '—')}${fast ? tile('Avg speed', K.v ? fSpeed(K.v) : '—') : tile(imp() ? 'Pace /mi' : 'Pace /km', pace ? fClock(pace * 60000) : '—')}</div>`;
   if (T.paused > 60000) h += `<div class="note">Paused for ${fClock(T.paused)} (not counted in time or distance).</div>`;
   if (cps.length) {
     h += `<b style="font-size:13px">Checkpoints · ${T.done.length} of ${cps.length}</b><div style="display:flex;flex-direction:column;gap:2px">`;
@@ -877,7 +966,7 @@ function finishTrip() {
   const T = trip(); let entry = null;
   if (S.track.length > 1 || T.done.length) {
     const r = curRoute(), d0 = new Date(T.t0 || Date.now());
-    entry = { id:uid(), name: r ? r.name : `Walk · ${d0.toLocaleDateString([], { day:'numeric', month:'short' })}`, routeId:S.routeId, t0:T.t0, t1:T.t1,
+    entry = { id:uid(), name: r ? r.name : `${tripKind(T).label} · ${d0.toLocaleDateString([], { day:'numeric', month:'short' })}`, routeId:S.routeId, t0:T.t0, t1:T.t1,
       cps:S.cps.map(c => ({ id:c.id, name:c.name, lat:c.lat, lon:c.lon, note:c.note || '', reached:c.reached || null })), track:thinTrack(S.track, 700) };
     S.history.unshift(entry); S.history = S.history.slice(0, 60);
   }
@@ -998,9 +1087,11 @@ function renderSheet() {
     const H0 = histOpen && S.history.find(x => x.id === histOpen);
     if (H0) {
       const T = trip(H0);
-      h = head(H0.name, `${new Date(T.t0 || H0.t0).toLocaleDateString([], { weekday:'short', day:'numeric', month:'short', year:'numeric' })} · ${fTime(T.t0 || H0.t0)}${T.t1 ? '–' + fTime(T.t1) : ''}`);
+      h = head(`${tripKind(T).icon} ${tripName(H0)}`, `${new Date(T.t0 || H0.t0).toLocaleDateString([], { weekday:'short', day:'numeric', month:'short', year:'numeric' })} · ${fTime(T.t0 || H0.t0)}${T.t1 ? '–' + fTime(T.t1) : ''}`);
       h += tripBlock(H0);
-      h += `<div class="g2"><button class="sec" data-act="share" data-v="${esc(tripText(H0))}">Share summary</button><button class="sec" data-act="hGpx">Save GPX</button></div>`;
+      h += `<button class="big" data-act="hView">🗺 View on map</button>`;
+      h += `<div class="g2"><button class="sec" data-act="hPic">Share as picture</button><button class="sec" data-act="hGpx">Save GPX</button></div>`;
+      h += `<button class="sec" data-act="share" data-v="${esc(tripText(H0))}">Share as text</button>`;
       h += `<div class="g2"><button class="sec" data-act="trips">← All trips</button><button class="sec" data-act="hDel" style="color:#8c491a">Delete trip</button></div>`;
     } else {
       const T = trip();
@@ -1012,7 +1103,7 @@ function renderSheet() {
       } else h += `<div class="card"><span>Tap <b>Start recording track</b> when you set off. Use <b>Pause</b> for breaks and <b>Finish</b> at the end, and the trip is saved here with distance, time, climb and checkpoint times.</span></div>`;
       if (S.history.length) {
         h += `<b style="font-size:13px;margin-top:6px">Past trips</b>`;
-        h += S.history.map(x => { const t = trip(x); return `<button class="tcard" data-act="hOpen" data-id="${x.id}"><span class="rcov" style="width:64px;height:64px">${routePic(x.track.length > 1 ? x.track.filter((p, i) => i % Math.ceil(x.track.length / 60) === 0) : x.cps, 64, 64)}</span><span style="flex:1"><span class="h">${esc(x.name)}</span><small>${new Date(t.t0 || x.t0).toLocaleDateString([], { weekday:'short', day:'numeric', month:'short' })} · ${fTime(t.t0 || x.t0)}</small><small>${[t.d ? fDist(t.d) : '', t.total ? fClock(t.total) : '', x.cps.length ? `${t.done.length}/${x.cps.length} checkpoints` : ''].filter(Boolean).join(' · ')}</small></span></button>`; }).join('');
+        h += S.history.map(x => { const t = trip(x); return `<button class="tcard" data-act="hOpen" data-id="${x.id}"><span class="rcov" style="width:64px;height:64px">${routePic(x.track.length > 1 ? x.track.filter((p, i) => i % Math.ceil(x.track.length / 60) === 0) : x.cps, 64, 64)}</span><span style="flex:1"><span class="h">${tripKind(t).icon} ${esc(tripName(x))}</span><small>${new Date(t.t0 || x.t0).toLocaleDateString([], { weekday:'short', day:'numeric', month:'short' })} · ${fTime(t.t0 || x.t0)}</small><small>${[t.d ? fDist(t.d) : '', t.total ? fClock(t.total) : '', x.cps.length ? `${t.done.length}/${x.cps.length} checkpoints` : ''].filter(Boolean).join(' · ')}</small></span></button>`; }).join('');
       }
     }
   } else if (sheet === 'settings') {
@@ -1103,6 +1194,17 @@ const A = {
   finishTrip: el => { if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to finish'; setTimeout(() => { el.dataset.sure = ''; schedule(); if (sheet === 'summary') renderSheet(); }, 4000); return; } el.dataset.sure = ''; finishTrip(); },
   trips: () => { histOpen = null; if (sheet === 'summary') renderSheet(); else openSheet('summary'); },
   hOpen: el => { histOpen = el.dataset.id; renderSheet(); $('sheet').scrollTop = 0; },
+  hView: () => { const x = S.history.find(y => y.id === histOpen); if (!x || x.track.length < 2) { toast('This trip has no track to show'); return; } viewTrip = x.id; free = null; overview = true; closeSheet(); schedule(); },
+  unview: () => { viewTrip = null; overview = false; schedule(); },
+  hPic: async () => {
+    const x = S.history.find(y => y.id === histOpen); if (!x) return;
+    toast('Making your picture…');
+    try {
+      const blob = await tripImage(x), file = new File([blob], `waymark-${(tripName(x) || 'trip').replace(/[^\w-]+/g, '-').toLowerCase()}.png`, { type:'image/png' });
+      if (navigator.canShare && navigator.canShare({ files:[file] })) { await navigator.share({ files:[file], text:tripText(x) }); }
+      else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); toast('Picture saved'); }
+    } catch (e) { if (e && e.name !== 'AbortError') toast('Couldn’t make the picture'); }
+  },
   hGpx: () => { const x = S.history.find(y => y.id === histOpen); if (x) exportGPX(x); },
   hDel: el => { if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'Tap again to delete'; return; } S.history = S.history.filter(y => y.id !== histOpen); histOpen = null; save(); renderSheet(); toast('Trip deleted'); },
   orient: () => { const g = ST().orient !== 'ground'; S.settings.orient = g ? 'ground' : 'north'; if (g && magHead == null) enableCompass(); save(); schedule(); toast(g ? 'Map turns with you, so the map matches the ground' : 'Map stays north up'); },
